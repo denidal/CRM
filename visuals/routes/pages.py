@@ -106,6 +106,91 @@ def _to_try(fiyat, para_birimi: str | None, rate: float) -> float:
         return amount * rate
     return amount
 
+def _build_customer_service_tree(
+    db: Session,
+    q: str | None = None,
+    durum: str | None = None,
+) -> list[dict]:
+    raw = CustomerService(db).list_customers(q=q, durum=None)
+    sales_by_customer: dict[int, list[dict]] = {}
+    for s in _all_sales(db):
+        d = sale_dict(s)
+        loc_id = d.get("location_id")
+        if loc_id is None:
+            loc_id = (
+                d.get("address_id")
+                if d.get("address_id") is not None
+                else getattr(s, "address_id", None)
+            )
+        d["location_id"] = loc_id
+        sales_by_customer.setdefault(s.customer_id, []).append(d)
+
+    rows = []
+    for c in raw:
+        if durum and (c.durum or "") != durum:
+            continue
+        if not durum and (c.durum or "").casefold() in {"arsiv", "archived"}:
+            continue
+
+        c_services = sales_by_customer.get(c.id)
+        if c_services is None:
+            c_services = []
+            for s in (c.service_sales or []):
+                d = sale_dict(s)
+                loc_id = d.get("location_id")
+                if loc_id is None:
+                    loc_id = (
+                        d.get("address_id")
+                        if d.get("address_id") is not None
+                        else getattr(s, "address_id", None)
+                    )
+                d["location_id"] = loc_id
+                c_services.append(d)
+
+        raw_locs = list(c.addresses or [])
+        known_loc_ids = {addr.id for addr in raw_locs if getattr(addr, "id", None) is not None}
+
+        services_by_loc: dict[int, list[dict]] = {}
+        unassigned_services: list[dict] = []
+        for srv in c_services:
+            loc_id = srv.get("location_id")
+            if loc_id is not None and loc_id in known_loc_ids:
+                services_by_loc.setdefault(loc_id, []).append(srv)
+            else:
+                unassigned_services.append(srv)
+
+        locations = []
+        for addr in raw_locs:
+            loc_code = getattr(addr, "lokasyon_kodu", None) or addr.adres_kodu
+            locations.append(
+                {
+                    "id": addr.id,
+                    "label": addr.label or f"Lokasyon #{addr.id}",
+                    "lokasyon_kodu": loc_code,
+                    "adres_kodu": loc_code,
+                    "il": addr.il,
+                    "ilce": addr.ilce,
+                    "otel_adres": addr.otel_adres,
+                    "services": services_by_loc.get(addr.id, []),
+                }
+            )
+
+        rows.append(
+            {
+                "id": c.id,
+                "otel_adi": c.otel_adi,
+                "firma_unvan": c.firma_unvan,
+                "musteri_no": c.musteri_no,
+                "irtibat_yetkili_telefon": c.irtibat_yetkili_telefon,
+                "irtibat_yetkili_email": c.irtibat_yetkili_email,
+                "durum": c.durum,
+                "is_ready": is_ready_status(c.durum),
+                "locations": locations,
+                "services": c_services,
+                "unassigned_services": unassigned_services,
+            }
+        )
+    return rows
 
 def _dashboard_home(db: Session) -> tuple[dict, list[dict], list[dict]]:
     names = _customer_name_map(db)
@@ -218,44 +303,7 @@ def customers_list(
     durum: str | None = None,
     db: Session = Depends(get_db),
 ):
-    raw = CustomerService(db).list_customers(q=q, durum=None)
-    rows = []
-    
-    for c in raw:
-        if durum and (c.durum or "") != durum:
-            continue
-        if not durum and (c.durum or "").casefold() in {"arsiv", "archived"}:
-            continue
-        
-        all_services = [sale_dict(s) for s in (c.service_sales or [])]
-        
-        # Lokasyonlar ve Altlarındaki Finans Ürünlerini Grupluyoruz
-        locations = []
-        for addr in (c.addresses or []):
-            loc_services = [s for s in all_services if s.get("address_id") == addr.id]
-            locations.append({
-                "id": addr.id,
-                "label": addr.label or f"Lokasyon #{addr.id}",
-                "city": addr.il,
-                "district": addr.ilce,
-                "address_text": addr.otel_adres,
-                "adres_kodu": addr.adres_kodu,
-                "services": loc_services  # Ürün kataloğundan çekilen/atanan hizmetler
-            })
-
-        rows.append(
-            {
-                "id": c.id,
-                "otel_adi": c.otel_adi,
-                "firma_unvan": c.firma_unvan,
-                "musteri_no": c.musteri_no,
-                "irtibat_yetkili_telefon": c.irtibat_yetkili_telefon,
-                "irtibat_yetkili_email": c.irtibat_yetkili_email,
-                "durum": c.durum,
-                "is_ready": is_ready_status(c.durum),
-                "locations": locations,
-            }
-        )
+    rows = _build_customer_service_tree(db, q=q, durum=durum)
 
     return templates.TemplateResponse(
         request,
@@ -264,32 +312,47 @@ def customers_list(
             "customers": rows,
             "q": q or "",
             "total_count": len(rows),
-            "title": "Müşteriler",
+            "title": "Müşteri & Servisler",
         },
     )
 
 @router.get("/servisler", response_class=HTMLResponse)
 def servisler_list(
     request: Request,
+    q: str | None = None,
     type: str | None = None,
     urgent: int = 0,
     db: Session = Depends(get_db),
 ):
-    names = _customer_name_map(db)
-    codes = _customer_code_map(db)
-    rows = _enrich_rows(_all_sales(db), names, codes)
-    if type:
-        rows = [r for r in rows if r["service_type"] == type]
-    if urgent:
-        rows = [r for r in rows if r["days_left"] is not None and r["days_left"] < 60]
+    rows = _build_customer_service_tree(db, q=q)
+    if type or urgent:
+        for cust in rows:
+            for loc in cust["locations"]:
+                filtered = loc["services"]
+                if type:
+                    filtered = [s for s in filtered if s.get("service_type") == type]
+                if urgent:
+                    filtered = [
+                        s for s in filtered if s.get("days_left") is not None and s["days_left"] < 60
+                    ]
+                loc["services"] = filtered
+            unassigned = cust["unassigned_services"]
+            if type:
+                unassigned = [s for s in unassigned if s.get("service_type") == type]
+            if urgent:
+                unassigned = [
+                    s for s in unassigned if s.get("days_left") is not None and s["days_left"] < 60
+                ]
+            cust["unassigned_services"] = unassigned
+
     return templates.TemplateResponse(
         request,
-        "services/list.html",
+        "customers/list.html",
         {
-            "rows": rows,
-            "type": type or "",
-            "urgent": urgent,
-            "title": "Servisler",
+            "customers": rows,
+            "q": q or "",
+            "total_count": len(rows),
+            "title": "Müşteri & Servisler",
         },
     )
 
@@ -303,20 +366,11 @@ def servis_new_form(
     from data.models.service_sale import COMMITMENT_OPTIONS, SERVICE_STATUSES
     from system.services.finance_service import FinanceService
 
-    print("HIT /servisler/new", customer_id, location_id, flush=True)
-
     svc_sales = ServiceSaleService(db)
     try:
         fin = FinanceService(db)
         products = fin.list_products() or []
         raw_prices = fin.get_catalog_prices() or {}
-        print("FINANCE PRODUCTS:", len(products), products, flush=True)
-        print("FINANCE RAW PRICES:", raw_prices, flush=True)
-        print("RAW_PRICES KEYS:", list(raw_prices.keys()), flush=True)
-        print("IP / KABIN KEYS:", {
-            k: v for k, v in raw_prices.items()
-            if "ip" in str(k).lower() or "kabin" in str(k).lower() or "/32" in str(k).lower()
-        }, flush=True)
         saved_prices = {
             str(k): (float(v) if v is not None else None)
             for k, v in raw_prices.items()
@@ -331,9 +385,8 @@ def servis_new_form(
                 }
                 for code, price in saved_prices.items()
             ]
-    except Exception as exc:
+    except Exception:
         db.rollback()
-        print("CATALOG ERR:", repr(exc), flush=True)
         products = []
         saved_prices = {}
 
@@ -360,7 +413,6 @@ def servis_new_form(
             "title": "Yeni Servis",
         },
     )
-
 
 @router.get("/favicon.ico", include_in_schema=False)
 def favicon():
