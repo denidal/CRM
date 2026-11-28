@@ -1,13 +1,20 @@
 from __future__ import annotations
 
 import re
+import uuid
+from pathlib import Path
 from typing import Any
 
+from sqlalchemy import select
 from sqlalchemy.orm import Session
 
 from data.models.customer import Customer
 from data.models.customer_address import CustomerAddress
+from data.models.customer_document import CustomerDocument, REQUIRED_CUSTOMER_DOCS
+from data.models.service_sale import ServiceLocation
 from data.repositories.customer_repo import CustomerRepository
+
+UPLOAD_ROOT = Path(__file__).resolve().parents[2] / "uploads"
 
 ADDRESS_FIELDS = {
     "label",
@@ -22,6 +29,20 @@ ADDRESS_FIELDS = {
     "posta_kodu",
     "is_primary",
 }
+
+REQUIRED_FAZ0_FIELDS: list[tuple[str, str]] = [
+    ("otel_adi", "Müşteri / İşletme Adı"),
+    ("firma_unvan", "Firma Ünvanı"),
+    ("yetkili_adi", "Yetkili Adı"),
+    ("yetkili_soyadi", "Yetkili Soyadı"),
+    ("tc_kimlik_no", "TC Kimlik No"),
+    ("vergi_no", "Vergi No"),
+    ("irtibat_yetkili_telefon", "İrtibat Telefonu"),
+    ("irtibat_yetkili_email", "İrtibat E-posta"),
+    ("il", "İl"),
+    ("ilce", "İlçe"),
+    ("otel_adres", "Açık Adres"),
+]
 
 
 def _format_phone(value: str | None) -> str | None:
@@ -78,6 +99,7 @@ class CustomerService:
     def __init__(self, db: Session) -> None:
         self.db = db
         self.repo = CustomerRepository(db)
+        CustomerDocument.__table__.create(bind=self.db.get_bind(), checkfirst=True)
 
     def list_customers(self, q: str | None = None, durum: str | None = "aktif") -> list[Customer]:
         return self.repo.list(q=q, durum=durum)
@@ -114,8 +136,87 @@ class CustomerService:
             data["is_primary"] = bool(data["is_primary"])
         return data
 
+    def _validate_faz0_fields(self, data: dict[str, Any]) -> None:
+        missing = [label for field, label in REQUIRED_FAZ0_FIELDS if not (str(data.get(field) or "").strip())]
+        if missing:
+            raise ValueError(f"Faz 0 yerli müşteri kaydı için zorunlu alanlar eksik: {', '.join(missing)}")
+        tckn = data.get("tc_kimlik_no") or ""
+        if len(tckn) != 11:
+            raise ValueError("TC Kimlik No 11 haneli olmalıdır.")
+        vkn = data.get("vergi_no") or ""
+        if len(vkn) not in {10, 11}:
+            raise ValueError("Vergi No 10 veya 11 haneli olmalıdır.")
+
+    def _validate_required_documents(self, documents: dict[str, dict[str, Any]] | None) -> None:
+        docs = documents or {}
+        missing_docs = [
+            label
+            for doc_key, label in REQUIRED_CUSTOMER_DOCS
+            if not docs.get(doc_key) or not docs[doc_key].get("content")
+        ]
+        if missing_docs:
+            raise ValueError(
+                f"Müşteri kaydı tamamlanamadı. Zorunlu şirket belgeleri yüklenmelidir: {', '.join(missing_docs)}"
+            )
+
+    def _save_customer_documents(
+        self, customer_id: int, documents: dict[str, dict[str, Any]]
+    ) -> list[CustomerDocument]:
+        customer_dir = UPLOAD_ROOT / "customers" / str(customer_id)
+        customer_dir.mkdir(parents=True, exist_ok=True)
+        saved_records: list[CustomerDocument] = []
+
+        for doc_type, item in documents.items():
+            content: bytes = item.get("content") or b""
+            if not content:
+                continue
+            orig_name = Path(item.get("filename") or f"{doc_type}.bin").name
+            ext = Path(orig_name).suffix.lower()
+            safe_stem = re.sub(r"[^a-zA-Z0-9_-]", "_", Path(orig_name).stem)[:40] or doc_type
+            unique_name = f"{doc_type}_{safe_stem}_{uuid.uuid4().hex[:8]}{ext}"
+            full_path = customer_dir / unique_name
+            full_path.write_bytes(content)
+
+            rel_path = str(full_path.relative_to(Path(__file__).resolve().parents[2])).replace("\\", "/")
+            rec = CustomerDocument(
+                customer_id=customer_id,
+                doc_type=doc_type,
+                original_filename=orig_name,
+                stored_path=rel_path,
+                content_type=item.get("content_type"),
+                file_size=len(content),
+            )
+            self.db.add(rec)
+            saved_records.append(rec)
+
+        self.db.commit()
+        return saved_records
+
+    def list_documents(self, customer_id: int) -> list[CustomerDocument]:
+        stmt = (
+            select(CustomerDocument)
+            .where(CustomerDocument.customer_id == customer_id)
+            .order_by(CustomerDocument.id.asc())
+        )
+        return list(self.db.execute(stmt).scalars().all())
+
+    def get_document(self, customer_id: int, doc_id: int) -> CustomerDocument | None:
+        stmt = select(CustomerDocument).where(
+            CustomerDocument.id == doc_id,
+            CustomerDocument.customer_id == customer_id,
+        )
+        return self.db.execute(stmt).scalar_one_or_none()
+
+    def generate_unique_location_code(self, customer_id: int) -> str:
+        existing = set(self.db.execute(select(ServiceLocation.lokasyon_kodu)).scalars().all())
+        seq = len(existing) + 1
+        while True:
+            code = f"LOC-{seq:04d}"
+            if code not in existing:
+                return code
+            seq += 1
+
     def _sync_primary_flat(self, customer_id: int) -> None:
-        """Keep legacy Customer.* address columns equal to primary address."""
         customer = self.repo.get(customer_id)
         if not customer:
             return
@@ -140,7 +241,6 @@ class CustomerService:
         )
 
     def _ensure_primary_from_flat(self, customer: Customer) -> None:
-        """If customer has flat address but no address rows, seed one primary address."""
         if customer.addresses:
             return
         has_any = any(
@@ -172,15 +272,27 @@ class CustomerService:
             },
         )
 
-    def create(self, payload: dict[str, Any], addresses: list[dict[str, Any]] | None = None) -> Customer:
+    def create(
+        self,
+        payload: dict[str, Any],
+        addresses: list[dict[str, Any]] | None = None,
+        documents: dict[str, dict[str, Any]] | None = None,
+    ) -> Customer:
         data = self._normalize(payload)
-        if not (data.get("otel_adi") or "").strip():
-            raise ValueError("Müşteri adı (otel_adi) zorunludur")
+        self._validate_faz0_fields(data)
+        self._validate_required_documents(documents)
+
+        if not data.get("yetkili_kisi"):
+            full_name = f"{data.get('yetkili_adi') or ''} {data.get('yetkili_soyadi') or ''}".strip()
+            if full_name:
+                data["yetkili_kisi"] = full_name
+
         data.setdefault("durum", "aktif")
         customer = self.repo.create(data)
 
+        self._save_customer_documents(customer.id, documents or {})
+
         addr_list = list(addresses or [])
-        # Seed from flat fields if no explicit addresses provided
         if not addr_list and any(data.get(k) for k in ("otel_adres", "il", "ilce", "adres_kodu")):
             addr_list = [
                 {
@@ -247,11 +359,8 @@ class CustomerService:
             raise ValueError("Müşteri bulunamadı")
         self._ensure_primary_from_flat(customer)
         return self.repo.get(customer_id) or customer
+
     def get_customer_with_locations_and_services(self, customer_id: int) -> Customer | None:
-        """
-        Müşteriyi, altındaki lokasyonları (addresses) ve her lokasyona 
-        bağlı ürün/hizmet satışlarını ilişkisel olarak getirir.
-        """
         customer = self.repo.get(customer_id)
         if not customer:
             return None
