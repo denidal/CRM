@@ -548,29 +548,49 @@ def _load_customer_locations(
             locs = []
     return locs
 
+from starlette.datastructures import UploadFile as StarletteUploadFile
+
+
 @router.post("/customers/new")
-async def customer_create_submit(request: Request, db: Session = Depends(get_db)):
+async def customer_create_submit(
+    request: Request,
+    db: Session = Depends(get_db),
+):
     raw = await request.form()
-    form = {k: (v.strip() if isinstance(v, str) else v) for k, v in raw.items()}
+    form: dict[str, str] = {}
+    uploaded_files: dict[str, dict] = {}
+    doc_keys = {"vergi_levhasi", "ticaret_sicil", "imza_beyannamesi"}
+
+    for key, val in raw.items():
+        if key in doc_keys:
+            if isinstance(val, StarletteUploadFile) and val.filename:
+                content = await val.read()
+                if content:
+                    uploaded_files[key] = {
+                        "filename": val.filename,
+                        "content": content,
+                        "content_type": val.content_type,
+                    }
+        elif isinstance(val, str):
+            form[key] = val.strip()
+
     try:
-        addresses = []
-        if form.get("addr_il") or form.get("addr_otel_adres") or form.get("addr_label"):
-            addresses.append(
-                {
-                    "label": form.get("addr_label") or "Ana Adres",
-                    "otel_adres": form.get("addr_otel_adres") or None,
-                    "il": form.get("addr_il") or None,
-                    "ilce": form.get("addr_ilce") or None,
-                    "mahalle": form.get("addr_mahalle") or None,
-                    "sokak_cadde": form.get("addr_sokak_cadde") or None,
-                    "dis_kapi_no": form.get("addr_dis_kapi_no") or None,
-                    "ic_kapi_no": form.get("addr_ic_kapi_no") or None,
-                    "adres_kodu": form.get("addr_adres_kodu") or None,
-                    "posta_kodu": form.get("addr_posta_kodu") or None,
-                    "is_primary": True,
-                }
-            )
-        c = CustomerService(db).create(form, addresses=addresses or None)
+        addresses = [
+            {
+                "label": form.get("addr_label") or "Ana Adres",
+                "otel_adres": form.get("otel_adres") or None,
+                "il": form.get("il") or None,
+                "ilce": form.get("ilce") or None,
+                "mahalle": form.get("addr_mahalle") or None,
+                "sokak_cadde": form.get("addr_sokak_cadde") or None,
+                "dis_kapi_no": form.get("addr_dis_kapi_no") or None,
+                "ic_kapi_no": form.get("addr_ic_kapi_no") or None,
+                "adres_kodu": form.get("addr_adres_kodu") or None,
+                "posta_kodu": form.get("addr_posta_kodu") or None,
+                "is_primary": True,
+            }
+        ]
+        c = CustomerService(db).create(form, addresses=addresses, documents=uploaded_files)
         return RedirectResponse(f"/customers/{c.id}", status_code=303)
     except ValueError as exc:
         return templates.TemplateResponse(
@@ -580,10 +600,11 @@ async def customer_create_submit(request: Request, db: Session = Depends(get_db)
                 "title": "Yeni Müşteri",
                 "error": str(exc),
                 "musteri_tipleri": MUSTERI_TIPLERI,
+                "required_docs": REQUIRED_CUSTOMER_DOCS,
+                "form_data": form,
             },
             status_code=400,
         )
-
 
 @router.get("/customers/{customer_id}", response_class=HTMLResponse)
 def customer_detail(request: Request, customer_id: int, db: Session = Depends(get_db)):
