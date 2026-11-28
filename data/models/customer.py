@@ -85,6 +85,13 @@ class Customer(Base):
         lazy="selectin",
         order_by="CustomerAddress.id",
     )
+    documents: Mapped[list["CustomerDocument"]] = relationship(
+        "CustomerDocument",
+        back_populates="customer",
+        cascade="all, delete-orphan",
+        lazy="selectin",
+        order_by="CustomerDocument.id",
+    )
 
     def __repr__(self) -> str:
         return f"<Customer id={self.id} otel_adi={self.otel_adi!r}>"
