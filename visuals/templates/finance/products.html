@@ -110,6 +110,7 @@
     background: #e2e8f0;
     padding: 0.25rem;
     border-radius: 10px;
+    flex-wrap: wrap;
   }
 
   .catalog-page .pill-tab {
@@ -278,12 +279,16 @@
   }
 </style>
 
+{% set prices = prices or {} %}
+
 <div class="catalog-page">
   <form action="/finance/catalog/save" method="POST" id="catalogForm">
     <div class="cat-header">
       <div>
         <h1 class="cat-title">Ürün ve Fiyat Kataloğu</h1>
-        <p class="cat-sub">Metro Ethernet, WiFi, P2P, Kabin ve IP Blok tarifelerini yönetin veya yeni kalem ekleyin</p>
+        <p class="cat-sub">
+          Metro Ethernet, WiFi, P2P, MPLS/VPN/DDOS, Kabin U, IP Blok ve tek seferlik kalem tarifelerini yönetin
+        </p>
       </div>
       <div class="cat-actions">
         <input
@@ -302,7 +307,7 @@
     <div class="kpi-grid">
       <div class="kpi-card">
         <div class="kpi-label">Kayıtlı Fiyat Anahtarı</div>
-        <div class="kpi-val" id="kpiSavedCount">{{ (prices or {}) | length }}</div>
+        <div class="kpi-val" id="kpiSavedCount">{{ prices | length }}</div>
       </div>
       <div class="kpi-card">
         <div class="kpi-label">Metro Hız Kademesi</div>
@@ -310,11 +315,11 @@
       </div>
       <div class="kpi-card">
         <div class="kpi-label">WiFi / P2P Kademe</div>
-        <div class="kpi-val">6 / 4</div>
+        <div class="kpi-val" id="kpiWifiP2pCount">6 / 4</div>
       </div>
       <div class="kpi-card">
         <div class="kpi-label">Kabin U / IP Blok</div>
-        <div class="kpi-val">8 / 9</div>
+        <div class="kpi-val" id="kpiKabinIpCount">8 / 9</div>
       </div>
     </div>
 
@@ -328,6 +333,9 @@
           </button>
           <button type="button" class="pill-tab" id="btn-wifi" onclick="switchTab('wifi')">WiFi İnternet</button>
           <button type="button" class="pill-tab" id="btn-p2p" onclick="switchTab('p2p')">P2P Kapasite</button>
+          <button type="button" class="pill-tab" id="btn-mpls" onclick="switchTab('mpls')">MPLS VPN</button>
+          <button type="button" class="pill-tab" id="btn-vpn" onclick="switchTab('vpn')">VPN</button>
+          <button type="button" class="pill-tab" id="btn-ddos" onclick="switchTab('ddos')">DDOS</button>
         </div>
       </div>
 
@@ -346,7 +354,7 @@
             </thead>
             <tbody id="tbody-metro">
               {% set metro_speeds = [100, 200, 300, 500, 1000, 2000, 5000, 10000] %} {% for speed in metro_speeds %}
-              <tr data-search="{{ speed }} mbps metro">
+              <tr data-search="{{ speed }} mbps metro me rs me if">
                 <td><strong>{{ speed }} Mbps (Metro)</strong></td>
                 <td>
                   <input
@@ -481,6 +489,156 @@
             </tbody>
           </table>
         </div>
+
+        <!-- MPLS VPN -->
+        <div id="tab-mpls" class="tariff-tab" style="display: none">
+          <table class="cat-table">
+            <thead>
+              <tr>
+                <th>Hız / Kapasite (Mbps)</th>
+                <th>Tarife Fiyatı (TRY)</th>
+                <th>12 Ay Taahhütlü Fiyat</th>
+                <th>24 Ay Taahhütlü Fiyat</th>
+                <th style="width: 60px"></th>
+              </tr>
+            </thead>
+            <tbody id="tbody-mpls">
+              {% set mpls_speeds = [100, 250, 500, 1000, 2000] %} {% for speed in mpls_speeds %}
+              <tr data-search="{{ speed }} mbps mpls vpn">
+                <td><strong>{{ speed }} Mbps (MPLS VPN)</strong></td>
+                <td>
+                  <input
+                    type="number"
+                    step="any"
+                    class="price-input"
+                    name="mpls_tarife_{{ speed }}"
+                    value="{{ prices.get('mpls_tarife_' ~ speed, '') }}"
+                    placeholder="0.00" />
+                </td>
+                <td>
+                  <input
+                    type="number"
+                    step="any"
+                    class="price-input"
+                    name="mpls_12_{{ speed }}"
+                    value="{{ prices.get('mpls_12_' ~ speed, '') }}"
+                    placeholder="0.00" />
+                </td>
+                <td>
+                  <input
+                    type="number"
+                    step="any"
+                    class="price-input"
+                    name="mpls_24_{{ speed }}"
+                    value="{{ prices.get('mpls_24_' ~ speed, '') }}"
+                    placeholder="0.00" />
+                </td>
+                <td></td>
+              </tr>
+              {% endfor %}
+            </tbody>
+          </table>
+        </div>
+
+        <!-- VPN -->
+        <div id="tab-vpn" class="tariff-tab" style="display: none">
+          <table class="cat-table">
+            <thead>
+              <tr>
+                <th>Hız / Kapasite (Mbps)</th>
+                <th>Tarife Fiyatı (TRY)</th>
+                <th>12 Ay Taahhütlü Fiyat</th>
+                <th>24 Ay Taahhütlü Fiyat</th>
+                <th style="width: 60px"></th>
+              </tr>
+            </thead>
+            <tbody id="tbody-vpn">
+              {% set vpn_speeds = [100, 250, 500, 1000] %} {% for speed in vpn_speeds %}
+              <tr data-search="{{ speed }} mbps vpn">
+                <td><strong>{{ speed }} Mbps (VPN)</strong></td>
+                <td>
+                  <input
+                    type="number"
+                    step="any"
+                    class="price-input"
+                    name="vpn_tarife_{{ speed }}"
+                    value="{{ prices.get('vpn_tarife_' ~ speed, '') }}"
+                    placeholder="0.00" />
+                </td>
+                <td>
+                  <input
+                    type="number"
+                    step="any"
+                    class="price-input"
+                    name="vpn_12_{{ speed }}"
+                    value="{{ prices.get('vpn_12_' ~ speed, '') }}"
+                    placeholder="0.00" />
+                </td>
+                <td>
+                  <input
+                    type="number"
+                    step="any"
+                    class="price-input"
+                    name="vpn_24_{{ speed }}"
+                    value="{{ prices.get('vpn_24_' ~ speed, '') }}"
+                    placeholder="0.00" />
+                </td>
+                <td></td>
+              </tr>
+              {% endfor %}
+            </tbody>
+          </table>
+        </div>
+
+        <!-- DDOS -->
+        <div id="tab-ddos" class="tariff-tab" style="display: none">
+          <table class="cat-table">
+            <thead>
+              <tr>
+                <th>Koruma Kapasitesi (Mbps)</th>
+                <th>Tarife Fiyatı (TRY)</th>
+                <th>12 Ay Taahhütlü Fiyat</th>
+                <th>24 Ay Taahhütlü Fiyat</th>
+                <th style="width: 60px"></th>
+              </tr>
+            </thead>
+            <tbody id="tbody-ddos">
+              {% set ddos_speeds = [100, 300, 500, 1000, 5000] %} {% for speed in ddos_speeds %}
+              <tr data-search="{{ speed }} mbps ddos">
+                <td><strong>{{ speed }} Mbps (DDOS)</strong></td>
+                <td>
+                  <input
+                    type="number"
+                    step="any"
+                    class="price-input"
+                    name="ddos_tarife_{{ speed }}"
+                    value="{{ prices.get('ddos_tarife_' ~ speed, '') }}"
+                    placeholder="0.00" />
+                </td>
+                <td>
+                  <input
+                    type="number"
+                    step="any"
+                    class="price-input"
+                    name="ddos_12_{{ speed }}"
+                    value="{{ prices.get('ddos_12_' ~ speed, '') }}"
+                    placeholder="0.00" />
+                </td>
+                <td>
+                  <input
+                    type="number"
+                    step="any"
+                    class="price-input"
+                    name="ddos_24_{{ speed }}"
+                    value="{{ prices.get('ddos_24_' ~ speed, '') }}"
+                    placeholder="0.00" />
+                </td>
+                <td></td>
+              </tr>
+              {% endfor %}
+            </tbody>
+          </table>
+        </div>
       </div>
 
       <!-- YENİ HIZ / ÜRÜN EKLEME ÇUBUĞU -->
@@ -490,12 +648,15 @@
           <option value="metro">Metro Ethernet</option>
           <option value="wifi">WiFi İnternet</option>
           <option value="p2p">P2P Kapasite</option>
+          <option value="mpls">MPLS VPN</option>
+          <option value="vpn">VPN</option>
+          <option value="ddos">DDOS</option>
         </select>
-        <input type="text" id="new_speed_label" placeholder="Örn: 2500 Mbps veya Statik IP" style="width: 190px" />
-        <input type="text" id="new_speed_key" placeholder="Anahtar (örn: 2500)" style="width: 140px" />
-        <input type="number" step="any" id="new_speed_tarife" placeholder="Tarife (TL)" style="width: 120px" />
-        <input type="number" step="any" id="new_speed_12" placeholder="12 Ay (TL)" style="width: 120px" />
-        <input type="number" step="any" id="new_speed_24" placeholder="24 Ay (TL)" style="width: 120px" />
+        <input type="text" id="new_speed_label" placeholder="Örn: 2500 Mbps" style="width: 170px" />
+        <input type="text" id="new_speed_key" placeholder="Anahtar (örn: 2500)" style="width: 130px" />
+        <input type="number" step="any" id="new_speed_tarife" placeholder="Tarife (TL)" style="width: 115px" />
+        <input type="number" step="any" id="new_speed_12" placeholder="12 Ay (TL)" style="width: 115px" />
+        <input type="number" step="any" id="new_speed_24" placeholder="24 Ay (TL)" style="width: 115px" />
         <button type="button" class="btn-mini" onclick="addSpeedRow()">+ Satır Ekle</button>
       </div>
     </section>
@@ -518,7 +679,7 @@
             </thead>
             <tbody id="tbody-kabin">
               {% set units = [8, 14, 16, 21, 24, 42, 48, 81] %} {% for u in units %}
-              <tr data-search="{{ u }} u kabin">
+              <tr data-search="{{ u }} u kabin sunucu barindirma">
                 <td><strong>{{ u }} U</strong></td>
                 <td>
                   <input
@@ -559,7 +720,7 @@
             <tbody id="tbody-ip">
               {% set subnets = ['/32', '/31', '/30', '/29', '/28', '/27', '/26', '/25', '/24'] %} {% for sub in subnets
               %}
-              <tr data-search="{{ sub }} ip subnet">
+              <tr data-search="{{ sub }} ip subnet satinalma kiralama">
                 <td><strong>{{ sub }}</strong></td>
                 <td>
                   <input
@@ -587,9 +748,9 @@
     <!-- EKSTRA / ÖZEL ÜRÜN & HİZMET KALEMLERİ -->
     <section class="cat-card">
       <div class="cat-card-head">
-        <h2>Tablo-4: Ek Ürün &amp; Hizmet Kalemleri</h2>
+        <h2>Tablo-4: Tek Seferlik &amp; Ek Ürün / Hizmet Kalemleri</h2>
         <span style="font-size: 0.82rem; color: var(--text-muted)"
-          >Kurulum ücreti, statik IP, yedekleme vb. özel kalemler</span
+          >Kurulum aktivasyon, fatura altı indirim, damga vergisi, taahhüt iptal, donanım satışı ve özel kalemler</span
         >
       </div>
       <div class="cat-table-wrap">
@@ -603,10 +764,32 @@
             </tr>
           </thead>
           <tbody id="tbody-extra">
-            {% set known_prefixes = ['metro_tarife_', 'metro_12_', 'metro_24_', 'wifi_tarife_', 'wifi_12_', 'wifi_24_',
-            'p2p_tarife_', 'p2p_12_', 'p2p_24_', 'kabin_fiyat_', 'ip_fiyat_'] %} {% for k, v in (prices or {}).items()
-            %} {% set ns = namespace(is_known=false) %} {% for pfx in known_prefixes %} {% if k.startswith(pfx) %} {%
-            set ns.is_known = true %} {% endif %} {% endfor %} {% if not ns.is_known %}
+            {% set standard_extra_items = [ ('Kurulum Aktivasyon Hizmeti', 'kurulum_aktivasyon', 'kurulum aktivasyon
+            hizmeti bedeli tek seferlik'), ('Fatura Altı İndirim', 'fatura_alti_indirim', 'fatura alti indirim tek
+            seferlik'), ('Damga Vergisi', 'damga_vergisi', 'damga vergisi tek seferlik'), ('Taahhüt İptal Bedeli
+            (Taahhüt Öncesi Servis İptal Bedeli)', 'taahhut_iptal', 'taahhut iptal bedeli oncesi servis tek seferlik'),
+            ('Donanım satışı', 'donanim_satisi', 'donanim satisi tek seferlik') ] %} {% for title, key_name, search_txt
+            in standard_extra_items %}
+            <tr data-search="{{ search_txt }} {{ key_name }}">
+              <td><strong>{{ title }}</strong></td>
+              <td><code>{{ key_name }}</code></td>
+              <td>
+                <input
+                  type="number"
+                  step="any"
+                  class="price-input"
+                  name="{{ key_name }}"
+                  value="{{ prices.get(key_name, '') }}"
+                  placeholder="0.00" />
+              </td>
+              <td></td>
+            </tr>
+            {% endfor %} {% set known_prefixes = [ 'metro_tarife_', 'metro_12_', 'metro_24_', 'wifi_tarife_',
+            'wifi_12_', 'wifi_24_', 'p2p_tarife_', 'p2p_12_', 'p2p_24_', 'mpls_tarife_', 'mpls_12_', 'mpls_24_',
+            'vpn_tarife_', 'vpn_12_', 'vpn_24_', 'ddos_tarife_', 'ddos_12_', 'ddos_24_', 'kabin_fiyat_', 'ip_fiyat_',
+            'kurulum_aktivasyon', 'fatura_alti_indirim', 'damga_vergisi', 'taahhut_iptal', 'donanim_satisi' ] %} {% for
+            k, v in prices.items() %} {% set ns = namespace(is_known=false) %} {% for pfx in known_prefixes %} {% if
+            k.startswith(pfx) %} {% set ns.is_known = true %} {% endif %} {% endfor %} {% if not ns.is_known %}
             <tr data-search="{{ k | lower }}">
               <td><strong>{{ k }}</strong> <span class="badge-custom">Kayıtlı</span></td>
               <td><code>{{ k }}</code></td>
@@ -614,7 +797,7 @@
                 <input type="number" step="any" class="price-input" name="{{ k }}" value="{{ v }}" placeholder="0.00" />
               </td>
               <td>
-                <button type="button" class="btn-del" onclick="this.closest('tr').remove()">Sil</button>
+                <button type="button" class="btn-del" onclick="removeCatalogRow(this)">Sil</button>
               </td>
             </tr>
             {% endif %} {% endfor %}
@@ -622,8 +805,8 @@
         </table>
       </div>
       <div class="add-row-bar">
-        <input type="text" id="new_extra_title" placeholder="Görünen Ad (örn: Kurulum Bedeli)" style="width: 210px" />
-        <input type="text" id="new_extra_key" placeholder="Anahtar (örn: kurulum_ucreti)" style="width: 190px" />
+        <input type="text" id="new_extra_title" placeholder="Görünen Ad (örn: Özel Bakım)" style="width: 210px" />
+        <input type="text" id="new_extra_key" placeholder="Anahtar (örn: ozel_bakim)" style="width: 190px" />
         <input type="number" step="any" id="new_extra_price" placeholder="Fiyat (TL)" style="width: 130px" />
         <button type="button" class="btn-mini" onclick="addExtraRow()">+ Kalem Ekle</button>
       </div>
@@ -666,13 +849,40 @@
 </div>
 
 <script>
+  const TARIFF_GROUPS = ["metro", "wifi", "p2p", "mpls", "vpn", "ddos"];
+
+  function updateCatalogKpis() {
+    const metroRows = document.querySelectorAll("#tbody-metro tr").length;
+    const wifiRows = document.querySelectorAll("#tbody-wifi tr").length;
+    const p2pRows = document.querySelectorAll("#tbody-p2p tr").length;
+    const kabinRows = document.querySelectorAll("#tbody-kabin tr").length;
+    const ipRows = document.querySelectorAll("#tbody-ip tr").length;
+
+    const elMetro = document.getElementById("kpiMetroCount");
+    const elWifiP2p = document.getElementById("kpiWifiP2pCount");
+    const elKabinIp = document.getElementById("kpiKabinIpCount");
+
+    if (elMetro) elMetro.textContent = String(metroRows);
+    if (elWifiP2p) elWifiP2p.textContent = `${wifiRows} / ${p2pRows}`;
+    if (elKabinIp) elKabinIp.textContent = `${kabinRows} / ${ipRows}`;
+  }
+
+  function removeCatalogRow(btn) {
+    const tr = btn.closest("tr");
+    if (tr) tr.remove();
+    updateCatalogKpis();
+  }
+
   function switchTab(tabName) {
     document.querySelectorAll(".tariff-tab").forEach((el) => (el.style.display = "none"));
-    ["metro", "wifi", "p2p"].forEach((t) => {
-      document.getElementById("btn-" + t).className = "pill-tab";
+    TARIFF_GROUPS.forEach((t) => {
+      const btn = document.getElementById("btn-" + t);
+      if (btn) btn.className = "pill-tab";
     });
-    document.getElementById("tab-" + tabName).style.display = "block";
-    document.getElementById("btn-" + tabName).className = "pill-tab active";
+    const tabEl = document.getElementById("tab-" + tabName);
+    const activeBtn = document.getElementById("btn-" + tabName);
+    if (tabEl) tabEl.style.display = "block";
+    if (activeBtn) activeBtn.className = "pill-tab active";
   }
 
   function slugKey(raw) {
@@ -709,7 +919,7 @@
       <td><input type="number" step="any" class="price-input" name="${group}_tarife_${key}" value="${pTarife}" placeholder="0.00" /></td>
       <td><input type="number" step="any" class="price-input" name="${group}_12_${key}" value="${p12}" placeholder="0.00" /></td>
       <td><input type="number" step="any" class="price-input" name="${group}_24_${key}" value="${p24}" placeholder="0.00" /></td>
-      <td><button type="button" class="btn-del" onclick="this.closest('tr').remove()">Sil</button></td>
+      <td><button type="button" class="btn-del" onclick="removeCatalogRow(this)">Sil</button></td>
     `;
     tbody.appendChild(tr);
 
@@ -719,6 +929,7 @@
     document.getElementById("new_speed_12").value = "";
     document.getElementById("new_speed_24").value = "";
     switchTab(group);
+    updateCatalogKpis();
   }
 
   function addKabinRow() {
@@ -734,11 +945,12 @@
     tr.innerHTML = `
       <td><strong>${displayLabel}</strong> <span class="badge-custom">Yeni</span></td>
       <td><input type="number" step="any" class="price-input" name="kabin_fiyat_${key}" value="${price}" placeholder="0.00" /></td>
-      <td><button type="button" class="btn-del" onclick="this.closest('tr').remove()">Sil</button></td>
+      <td><button type="button" class="btn-del" onclick="removeCatalogRow(this)">Sil</button></td>
     `;
     tbody.appendChild(tr);
     document.getElementById("new_kabin_u").value = "";
     document.getElementById("new_kabin_price").value = "";
+    updateCatalogKpis();
   }
 
   function addIpRow() {
@@ -754,11 +966,12 @@
     tr.innerHTML = `
       <td><strong>${displaySub}</strong> <span class="badge-custom">Yeni</span></td>
       <td><input type="number" step="any" class="price-input" name="ip_fiyat_${key}" value="${price}" placeholder="0.00" /></td>
-      <td><button type="button" class="btn-del" onclick="this.closest('tr').remove()">Sil</button></td>
+      <td><button type="button" class="btn-del" onclick="removeCatalogRow(this)">Sil</button></td>
     `;
     tbody.appendChild(tr);
     document.getElementById("new_ip_sub").value = "";
     document.getElementById("new_ip_price").value = "";
+    updateCatalogKpis();
   }
 
   function addExtraRow() {
@@ -776,12 +989,13 @@
       <td><strong>${label}</strong> <span class="badge-custom">Yeni</span></td>
       <td><code>${key}</code></td>
       <td><input type="number" step="any" class="price-input" name="${key}" value="${price}" placeholder="0.00" /></td>
-      <td><button type="button" class="btn-del" onclick="this.closest('tr').remove()">Sil</button></td>
+      <td><button type="button" class="btn-del" onclick="removeCatalogRow(this)">Sil</button></td>
     `;
     tbody.appendChild(tr);
     document.getElementById("new_extra_title").value = "";
     document.getElementById("new_extra_key").value = "";
     document.getElementById("new_extra_price").value = "";
+    updateCatalogKpis();
   }
 
   function filterCatalogRows() {
@@ -811,6 +1025,7 @@
       `<strong>Toplam Fatura: ${total.toLocaleString("tr-TR", { minimumFractionDigits: 2, maximumFractionDigits: 2 })} TL</strong>`;
   }
 
+  updateCatalogKpis();
   calculateProration();
 </script>
 {% endblock %}

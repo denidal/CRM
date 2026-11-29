@@ -438,7 +438,11 @@ def servis_create(
     lokasyon_il: str = Form(""),
     lokasyon_ilce: str = Form(""),
     lokasyon_adres: str = Form(""),
+    l1_servis_adi: str = Form(""),
     service_type: str = Form("internet"),
+    billing_frequency: str = Form(""),
+    a_ucu: str = Form(""),
+    servis_gosterim_adi: str = Form(""),
     taahhut_suresi: str = Form("taahhutsuz"),
     internet_hiz: str = Form(""),
     product_name: str = Form(""),
@@ -452,11 +456,12 @@ def servis_create(
     db: Session = Depends(get_db),
 ):
     from data.models.service_sale import COMMITMENT_OPTIONS, SERVICE_STATUSES
-    from system.services.finance_service import FinanceService
     from system.domain.service_hierarchy import normalize_service_type
+    from system.services.finance_service import FinanceService
 
-    resolved_service_type = normalize_service_type(service_type or "internet")
-    
+    raw_type_source = (service_type or l1_servis_adi or "internet").strip()
+    resolved_service_type = normalize_service_type(raw_type_source)
+
     try:
         clean_price = (
             float(unit_price.replace(".", "").replace(",", "."))
@@ -464,7 +469,7 @@ def servis_create(
             else float(str(unit_price).replace(",", "."))
         )
         clean_qty = float(quantity or 1)
-        resolved_name = (product_name or internet_hiz or "").strip()
+        resolved_name = (servis_gosterim_adi or product_name or internet_hiz or l1_servis_adi or "").strip()
 
         payload = {
             "product_id": int(product_id) if product_id.isdigit() else None,
@@ -473,7 +478,11 @@ def servis_create(
             "lokasyon_il": lokasyon_il,
             "lokasyon_ilce": lokasyon_ilce,
             "lokasyon_adres": lokasyon_adres,
+            "l1_servis_adi": l1_servis_adi.strip() or None,
             "service_type": resolved_service_type,
+            "billing_frequency": billing_frequency.strip() or None,
+            "a_ucu": a_ucu.strip() or None,
+            "servis_gosterim_adi": servis_gosterim_adi.strip() or None,
             "taahhut_suresi": taahhut_suresi,
             "paket_adi": resolved_name or None,
             "internet_hiz": (internet_hiz or resolved_name) or None,
@@ -520,7 +529,6 @@ def servis_create(
             },
             status_code=400,
         )
-    
 
 @router.post("/customers/{customer_id}/archive")
 def customer_archive(customer_id: int, db: Session = Depends(get_db)):

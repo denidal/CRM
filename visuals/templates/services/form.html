@@ -50,7 +50,8 @@
   <div>
     <h1>Yeni Servis</h1>
     <div class="page-meta">
-      Müşteri ID'sine göre müşteri ve lokasyon seçin; hız, taahhüt, Kabin U ve IP Blok tutarları hesaplansın
+      L1 Servis Adı, lokasyon A Ucu, hız/taahhüt/Kabin U/IP Blok, AccMnger ve Kurulum alanları sheet kurallarına göre
+      yapılandırılır
     </div>
   </div>
   <a class="btn ghost" href="/servisler">Servis Listesi</a>
@@ -65,21 +66,22 @@
   action="/servisler/new"
   id="service_form"
   class="panel"
-  style="max-width: 820px"
+  style="max-width: 880px"
   data-catalog-prices="{{ (prices or {}) | tojson | e }}">
-  <!-- 1. ÜST MÜŞTERİ (MÜŞTERİ ID BAZLI) VE LOKASYON -->
+  <!-- 1. MÜŞTERİ VE LOKASYON -->
   <div class="customer-top-bar">
     <div class="grid-2" style="align-items: start">
       <div class="field" style="margin-bottom: 0">
         <label>Müşteri (Müşteri ID) *</label>
         <select name="customer_id" id="customer_id" onchange="onCustomerChange()" required>
           <option value="">— Müşteri seçin —</option>
-          {% for c in customers or [] %} {% set cid_code = c.musteri_no or ("MST%03d" | format(c.id)) %} {% set
+          {% for c in customers or [] %} {% set cid_code = c.musteri_no or ("IF%04d" | format(c.id)) %} {% set
           is_selected = (selected_customer_id is not none) and ((selected_customer_id | string) == (c.id | string)) %}
           <option
             value="{{ c.id }}"
             data-musteri-id="{{ cid_code }}"
             data-musteri-name="{{ c.otel_adi or c.firma_unvan or c.yetkili_adi or ('Müşteri #' ~ c.id) }}"
+            data-address="{{ c.otel_adres or '' }}"
             {%
             if
             is_selected
@@ -98,14 +100,15 @@
         <select name="location_id" id="location_id" onchange="onLocationSelectChange()">
           <option value="">— Kayıtlı lokasyon seçin —</option>
           {% for loc in locations or [] %} {% set is_map = loc is mapping %} {% set lid = loc.get("id") if is_map else
-          loc.id %} {% set llabel = (loc.get("label") or loc.get("otel_adres") or ("Lokasyon #" ~ (lid or ""))) if
-          is_map else (loc.label or loc.otel_adres or ("Lokasyon #" ~ (lid or ""))) %} {% set lcode =
-          (loc.get("lokasyon_kodu") or loc.get("adres_kodu") or "") if is_map else ((loc.lokasyon_kodu if
-          loc.lokasyon_kodu is defined and loc.lokasyon_kodu else "") or (loc.adres_kodu if loc.adres_kodu is defined
-          and loc.adres_kodu else "")) %} {% set lcity = (loc.get("il") or "") if is_map else (loc.il or "") %} {% set
-          ldist = (loc.get("ilce") or "") if is_map else (loc.ilce or "") %} {% set laddr = (loc.get("otel_adres") or
-          "") if is_map else (loc.otel_adres or "") %} {% set is_loc_sel = (selected_location_id is not none) and
-          ((selected_location_id | string) == (lid | string)) %}
+          loc.id %} {% set llabel = (loc.get("lokasyon_adi") or loc.get("label") or loc.get("otel_adres") or ("Lokasyon
+          #" ~ (lid or ""))) if is_map else (loc.lokasyon_adi or loc.label or loc.otel_adres or ("Lokasyon #" ~ (lid or
+          ""))) %} {% set lcode = (loc.get("lokasyon_kodu") or loc.get("adres_kodu") or "") if is_map else
+          ((loc.lokasyon_kodu if loc.lokasyon_kodu is defined and loc.lokasyon_kodu else "") or (loc.adres_kodu if
+          loc.adres_kodu is defined and loc.adres_kodu else "")) %} {% set lcity = (loc.get("il") or "") if is_map else
+          (loc.il or "") %} {% set ldist = (loc.get("ilce") or "") if is_map else (loc.ilce or "") %} {% set laddr =
+          (loc.get("acik_adres") or loc.get("otel_adres") or "") if is_map else (loc.acik_adres or loc.otel_adres or "")
+          %} {% set is_loc_sel = (selected_location_id is not none) and ((selected_location_id | string) == (lid |
+          string)) %}
           <option
             value="{{ lid }}"
             data-label="{{ llabel }}"
@@ -139,7 +142,11 @@
     <div class="grid-3">
       <div class="field">
         <label>Lokasyon Adı *</label>
-        <input name="lokasyon_adi" id="lokasyon_adi" placeholder="Örn: Ana Bina / Şube" />
+        <input
+          name="lokasyon_adi"
+          id="lokasyon_adi"
+          placeholder="Örn: Ana Bina / Şube"
+          oninput="syncAUcuFromInputs()" />
       </div>
       <div class="field">
         <label>İl</label>
@@ -152,19 +159,156 @@
     </div>
     <div class="field" style="margin-top: 8px">
       <label>Açık Adres</label>
-      <input name="lokasyon_adres" id="lokasyon_adres" placeholder="Açık adres bilgisi" />
+      <input
+        name="lokasyon_adres"
+        id="lokasyon_adres"
+        placeholder="Açık adres bilgisi"
+        oninput="syncAUcuFromInputs()" />
     </div>
   </div>
 
-  <!-- 2. SERVİS TİPİ (p2p, metro, wifi) -->
-  <div class="grid-2">
+  <!-- 2. L1 SERVİS ADI, SERVis FATURALAMA ŞEKLİ VE DURUM -->
+  <div class="grid-3">
     <div class="field">
-      <label>Servis Tipi *</label>
-      <select name="service_type" id="service_type" onchange="onServiceTypeChange()" required>
-        <option value="">— Seçin (p2p, metro, wifi) —</option>
-        <option value="p2p">p2p</option>
-        <option value="metro">metro</option>
-        <option value="wifi">wifi</option>
+      <label>L1 Servis Adı *</label>
+      <select name="l1_servis_adi" id="l1_servis_adi" onchange="onL1ServiceChange()" required>
+        <option value="">— L1 Servis seçin —</option>
+        <optgroup label="Tablo-1 (Hız / Kapasite — Aylık)">
+          <option
+            value="ME RS Internet Hizmeti"
+            data-source="tablo_1"
+            data-type="metro"
+            data-billing="aylık"
+            data-display-pattern="speed_me">
+            ME RS Internet Hizmeti
+          </option>
+          <option
+            value="ME IF Internet Hizmeti"
+            data-source="tablo_1"
+            data-type="metro"
+            data-billing="aylık"
+            data-display-pattern="speed_me">
+            ME IF Internet Hizmeti
+          </option>
+          <option
+            value="WIFI Internet Hizmeti"
+            data-source="tablo_1"
+            data-type="wifi"
+            data-billing="aylık"
+            data-display-pattern="speed_wifi">
+            WIFI Internet Hizmeti
+          </option>
+          <option
+            value="P2P Kapasite Hizmeti"
+            data-source="tablo_1"
+            data-type="p2p"
+            data-billing="aylık"
+            data-display-pattern="speed_p2p">
+            P2P Kapasite Hizmeti
+          </option>
+          <option
+            value="MPLS VPN Hizmeti"
+            data-source="tablo_1"
+            data-type="metro"
+            data-billing="aylık"
+            data-display-pattern="speed_mpls">
+            MPLS VPN Hizmeti
+          </option>
+          <option
+            value="VPN Hizmeti"
+            data-source="tablo_1"
+            data-type="metro"
+            data-billing="aylık"
+            data-display-pattern="speed_vpn">
+            VPN Hizmeti
+          </option>
+          <option
+            value="DDOS Hizmeti"
+            data-source="tablo_1"
+            data-type="metro"
+            data-billing="aylık"
+            data-display-pattern="speed_ddos">
+            DDOS Hizmeti
+          </option>
+        </optgroup>
+        <optgroup label="Tablo-2 (Kabin U — Aylık)">
+          <option
+            value="Sunucu Barındırma Hizmeti"
+            data-source="tablo_2"
+            data-type="metro"
+            data-billing="aylık"
+            data-display-pattern="rack_u">
+            Sunucu Barındırma Hizmeti
+          </option>
+        </optgroup>
+        <optgroup label="Tablo-3 (IP Subnet)">
+          <option
+            value="IP Satınalma"
+            data-source="tablo_3"
+            data-type="metro"
+            data-billing="tek seferlik"
+            data-display-pattern="ip_subnet">
+            IP Satınalma
+          </option>
+          <option
+            value="IP Kiralama Hizmeti"
+            data-source="tablo_3"
+            data-type="metro"
+            data-billing="aylık"
+            data-display-pattern="ip_subnet">
+            IP Kiralama Hizmeti
+          </option>
+        </optgroup>
+        <optgroup label="Tek Seferlik / Katalog Dışı">
+          <option
+            value="Kurulum Aktivasyon Hizmeti"
+            data-source="one_time"
+            data-type="metro"
+            data-billing="tek seferlik"
+            data-display-pattern="fixed">
+            Kurulum Aktivasyon Hizmeti
+          </option>
+          <option
+            value="Fatura Altı İndirim"
+            data-source="one_time"
+            data-type="metro"
+            data-billing="tek seferlik"
+            data-display-pattern="fixed">
+            Fatura Altı İndirim
+          </option>
+          <option
+            value="Damga Vergisi"
+            data-source="one_time"
+            data-type="metro"
+            data-billing="tek seferlik"
+            data-display-pattern="fixed">
+            Damga Vergisi
+          </option>
+          <option
+            value="Taahhüt İptal Bedeli"
+            data-source="one_time"
+            data-type="metro"
+            data-billing="tek seferlik"
+            data-display-pattern="cancel">
+            Taahhüt İptal Bedeli
+          </option>
+          <option
+            value="Donanım satışı"
+            data-source="one_time"
+            data-type="metro"
+            data-billing="tek seferlik"
+            data-display-pattern="fixed">
+            Donanım satışı
+          </option>
+        </optgroup>
+      </select>
+    </div>
+
+    <div class="field">
+      <label>Servis Faturalama Şekli *</label>
+      <select name="billing_frequency" id="billing_frequency">
+        <option value="aylık" selected>aylık</option>
+        <option value="tek seferlik">tek seferlik</option>
       </select>
     </div>
 
@@ -183,18 +327,42 @@
     </div>
   </div>
 
-  <!-- 3. TİPE GÖRE AÇILAN ALT SORULAR: HIZ + TAAHHÜT -->
+  <!-- SERVİS GÖSTERİM İSİMLENDİRMESİ VE A UCU -->
+  <div class="grid-2">
+    <div class="field">
+      <label>Servis Gösterim İsimlendirmesi</label>
+      <input
+        type="text"
+        name="servis_gosterim_adi"
+        id="servis_gosterim_adi"
+        placeholder="Örn: 100 Mbps ME Internet Hizmeti"
+        oninput="this.dataset.manual = '1'" />
+    </div>
+    <div class="field">
+      <label>A Ucu (Lokasyon Adresi — Düzenlenebilir)</label>
+      <input
+        type="text"
+        name="a_ucu"
+        id="a_ucu"
+        placeholder="Lokasyon seçildiğinde otomatik dolar"
+        oninput="this.dataset.manual = '1'" />
+    </div>
+  </div>
+
+  <input type="hidden" name="service_type" id="service_type" value="metro" />
+
+  <!-- 3. ÖN SEÇİM: TABLO-1 HIZ + TAAHHÜT -->
   <div id="service_subquestions" class="sub-panel" style="display: none">
-    <h3 id="subquestions_title" style="margin: 0 0 10px 0">Servis Detay Soruları</h3>
+    <h3 id="subquestions_title" style="margin: 0 0 10px 0">Ön Seçim (Tablo-1)</h3>
     <div class="grid-2">
-      <div class="field">
-        <label id="speed_label">Hız / Kapasite *</label>
-        <select name="product_id" id="speed_select" onchange="recalculateAmount()">
+      <div class="field" id="tablo1_speed_wrap">
+        <label id="speed_label">Servis Hız Seçimi (Tablo-1) *</label>
+        <select name="product_id" id="speed_select" onchange="onCatalogSelectionChange()">
           <option value="">— Hız seçin —</option>
         </select>
       </div>
 
-      <div class="field">
+      <div class="field" id="commitment_wrap">
         <label>Taahhüt Süresi / Fiyat Seçeneği *</label>
         <select name="taahhut_suresi" id="commitment_select" onchange="recalculateAmount()">
           <option value="taahhutsuz" data-tier="tarife">Tarife Fiyatı (Taahhütsüz)</option>
@@ -205,21 +373,21 @@
     </div>
   </div>
 
-  <!-- 4. KABİN U VE IP BLOK -->
+  <!-- 4. KABİN U VE IP BLOK (TABLO-2 / TABLO-3 / EK SEÇİMLER) -->
   <div id="addons_subpanel" class="sub-panel">
-    <h3 style="margin: 0 0 10px 0">Kabin U ve IP Blok</h3>
+    <h3 style="margin: 0 0 10px 0">Kabin U ve IP Blok (Tablo-2 / Tablo-3)</h3>
     <div class="grid-2">
       <div class="field">
-        <label>Kabin U</label>
-        <select name="kabin_u" id="kabin_u_select" onchange="recalculateAmount()">
-          <option value="" data-price="0">— Kabin U seçilmedi —</option>
+        <label>Kabin U (Tablo-2)</label>
+        <select name="kabin_u" id="kabin_u_select" onchange="onAddonChange('kabin')">
+          <option value="" data-price="0" data-label="">— Kabin U seçilmedi —</option>
         </select>
       </div>
 
       <div class="field">
-        <label>IP Blok / Subnet</label>
-        <select name="ip_blok" id="ip_blok_select" onchange="recalculateAmount()">
-          <option value="" data-price="0">— IP Blok seçilmedi —</option>
+        <label>IP Blok / Subnet (Tablo-3)</label>
+        <select name="ip_blok" id="ip_blok_select" onchange="onAddonChange('ip')">
+          <option value="" data-price="0" data-label="">— IP Blok seçilmedi —</option>
         </select>
       </div>
     </div>
@@ -265,15 +433,85 @@
     <input name="end_date" type="date" />
   </div>
 
-  <h2>Teknik Bilgiler (Opsiyonel)</h2>
-  <div class="field" style="max-width: 380px">
-    <label>POP</label>
-    <select name="pop_id">
-      <option value="">— yok —</option>
-      {% for p in pops or [] %}
-      <option value="{{ p.id }}">{{ p.pop_kodu }} — {{ p.pop_adi }}</option>
-      {% endfor %}
-    </select>
+  <!-- 6. ACCMNGER & KURULUM (INSTALLATION) ALANLARI (TEK SEFERLİK KALEMLERDE GİZLENİR) -->
+  <div id="accmnger_install_section" class="sub-panel">
+    <h3 style="margin: 0 0 10px 0">AccMnger ve Kurulum Bilgileri</h3>
+    <div class="grid-3">
+      <div class="field">
+        <label>Sağlayıcı</label>
+        <select name="provider_code" id="provider_code">
+          <option value="">— Seçin —</option>
+          <option value="TT">TT</option>
+          <option value="VT">VT</option>
+          <option value="TSOL">TSOL</option>
+          <option value="TNET">TNET</option>
+        </select>
+      </div>
+
+      <div class="field">
+        <label>Satış Kanalı / Account Manager</label>
+        <input type="text" name="sales_channel" id="sales_channel" placeholder="AccMnger adı soyadı, partner adı" />
+      </div>
+
+      <div class="field">
+        <label>POP</label>
+        <select name="pop_id" id="pop_id">
+          <option value="">— yok —</option>
+          {% for p in pops or [] %}
+          <option value="{{ p.id }}">{{ p.pop_kodu }} — {{ p.pop_adi }}</option>
+          {% endfor %}
+          <option value="POP1">POP1</option>
+          <option value="POP2">POP2</option>
+        </select>
+      </div>
+    </div>
+
+    <div id="p2p_extra_fields" class="grid-2" style="display: none; margin-top: 8px">
+      <div class="field" id="p2p_circuit_detail_wrap">
+        <label>P2P Devre Bilgisi (ME IF)</label>
+        <input type="text" name="p2p_circuit_info" id="p2p_circuit_info" placeholder="P2P devre detayları" />
+      </div>
+      <div class="field" id="p2p_circuit_type_wrap" style="display: none">
+        <label>Devre Tipi (P2P Kapasite)</label>
+        <select name="p2p_circuit_type" id="p2p_circuit_type">
+          <option value="">— Seçin —</option>
+          <option value="Şehiriçi">Şehiriçi</option>
+          <option value="Şehirlerarası">Şehirlerarası</option>
+        </select>
+      </div>
+    </div>
+
+    <h3 style="margin: 14px 0 10px 0">Kurulum (Installation) Alanları</h3>
+    <div class="grid-3">
+      <div class="field">
+        <label>Switch (Marka / Model)</label>
+        <input type="text" name="install_switch" id="install_switch" placeholder="Switch marka / model" />
+      </div>
+      <div class="field">
+        <label>VLAN Bilgisi</label>
+        <input type="text" name="install_vlan" id="install_vlan" placeholder="VLAN" />
+      </div>
+      <div class="field">
+        <label>Port Bilgisi</label>
+        <input type="text" name="install_port" id="install_port" placeholder="Port" />
+      </div>
+    </div>
+
+    <div class="grid-2" style="margin-top: 8px">
+      <div class="field">
+        <label>Ekipman Sahipliği</label>
+        <select name="equipment_ownership" id="equipment_ownership">
+          <option value="">— Seçin —</option>
+          <option value="Sağlayıcı">Sağlayıcı</option>
+          <option value="Müşteri">Müşteri</option>
+          <option value="Interfiber">Interfiber</option>
+        </select>
+      </div>
+      <div class="field">
+        <label>IP Adresi / Havuz Seçimi</label>
+        <input type="text" name="assigned_ip" id="assigned_ip" placeholder="Boş IP havuzundan seçilen IP" />
+      </div>
+    </div>
   </div>
 
   <div class="toolbar" style="margin-top: 1rem">
@@ -312,7 +550,7 @@
       pill.textContent = "Müşteri ID: —";
       return;
     }
-    const mid = opt.dataset.musteriId || `MST${String(opt.value).padStart(3, "0")}`;
+    const mid = opt.dataset.musteriId || `IF${String(opt.value).padStart(4, "0")}`;
     const mname = opt.dataset.musteriName || "";
     pill.textContent = mname ? `Müşteri ID: ${mid} · ${mname}` : `Müşteri ID: ${mid}`;
   }
@@ -349,9 +587,10 @@
       const kabinMatch = key.match(/^kabin_fiyat_(.+)$/i);
       if (kabinMatch) {
         const uVal = kabinMatch[1];
+        const cleanU = uVal.toUpperCase().endsWith("U") ? uVal.toUpperCase() : `${uVal}U`;
         kabinItems.push({
           key: uVal,
-          label: uVal.toUpperCase().endsWith("U") ? uVal.toUpperCase() : `${uVal} U`,
+          label: cleanU,
           price: numVal ?? 0,
         });
         continue;
@@ -382,6 +621,7 @@
       const opt = document.createElement("option");
       opt.value = item.key;
       opt.dataset.price = String(item.price);
+      opt.dataset.label = item.label;
       opt.textContent = `${item.label} (${fmtTL(item.price)})`;
       kabinSel.appendChild(opt);
     });
@@ -390,9 +630,96 @@
       const opt = document.createElement("option");
       opt.value = item.label;
       opt.dataset.price = String(item.price);
+      opt.dataset.label = item.label;
       opt.textContent = `${item.label} (${fmtTL(item.price)})`;
       ipSel.appendChild(opt);
     });
+  }
+
+  window.syncAUcuFromInputs = function () {
+    const aUcuInput = document.getElementById("a_ucu");
+    if (!aUcuInput || aUcuInput.dataset.manual === "1") return;
+
+    const locSel = document.getElementById("location_id");
+    const custSel = document.getElementById("customer_id");
+    let addr = "";
+
+    if (locSel && locSel.value === "__new__") {
+      addr =
+        (document.getElementById("lokasyon_adres")?.value || "").trim() ||
+        (document.getElementById("lokasyon_adi")?.value || "").trim();
+    } else if (locSel && locSel.value) {
+      const lOpt = locSel.options[locSel.selectedIndex];
+      addr = (lOpt?.dataset.address || lOpt?.dataset.label || "").trim();
+    }
+
+    if (!addr && custSel && custSel.value) {
+      const cOpt = custSel.options[custSel.selectedIndex];
+      addr = (cOpt?.dataset.address || "").trim();
+    }
+
+    aUcuInput.value = addr;
+  };
+
+  function buildDisplayName(l1Name, selLabel) {
+    const l1Opt = document.getElementById("l1_servis_adi")?.selectedOptions?.[0];
+    const pattern = l1Opt?.dataset.displayPattern || "fixed";
+    const cleanSel = (selLabel || "").replace(/\s*\([^)]*\)\s*$/, "").trim();
+
+    if (pattern === "speed_me") {
+      return cleanSel ? `${cleanSel} ME Internet Hizmeti` : l1Name;
+    }
+    if (pattern === "speed_wifi") {
+      return cleanSel ? `${cleanSel} WiFi Internet Hizmeti` : l1Name;
+    }
+    if (pattern === "speed_p2p") {
+      return cleanSel ? `${cleanSel} P2P Kapasite Hizmeti` : l1Name;
+    }
+    if (pattern === "speed_mpls") {
+      return cleanSel ? `${cleanSel} MPLS VPN Hizmeti` : l1Name;
+    }
+    if (pattern === "speed_vpn") {
+      return cleanSel ? `${cleanSel} VPN Hizmeti` : l1Name;
+    }
+    if (pattern === "speed_ddos") {
+      return cleanSel ? `${cleanSel} DDOS Hizmeti` : l1Name;
+    }
+    if (pattern === "rack_u") {
+      const uVal = cleanSel ? (cleanSel.toUpperCase().endsWith("U") ? cleanSel.toUpperCase() : `${cleanSel.toUpperCase()}U`) : "";
+      return uVal ? `${uVal} Sunucu Barındırma Hizmeti` : l1Name;
+    }
+    if (pattern === "ip_subnet") {
+      const sub = cleanSel.startsWith("/") ? cleanSel : cleanSel ? `/${cleanSel}` : "";
+      return sub ? `${sub} IP` : l1Name;
+    }
+    if (pattern === "cancel") {
+      return "Taahhüt Öncesi Servis İptal Bedeli";
+    }
+    return l1Name;
+  }
+
+  function refreshDisplayName(force = false) {
+    const dispInput = document.getElementById("servis_gosterim_adi");
+    const l1Sel = document.getElementById("l1_servis_adi");
+    if (!dispInput || !l1Sel || !l1Sel.value) return;
+    if (!force && dispInput.dataset.manual === "1") return;
+
+    const l1Name = l1Sel.value;
+    const source = l1Sel.selectedOptions[0]?.dataset.source || "one_time";
+    let selLabel = "";
+
+    if (source === "tablo_1") {
+      const sOpt = document.getElementById("speed_select")?.selectedOptions?.[0];
+      selLabel = sOpt?.dataset.label || "";
+    } else if (source === "tablo_2") {
+      const kOpt = document.getElementById("kabin_u_select")?.selectedOptions?.[0];
+      selLabel = kOpt?.dataset.label || "";
+    } else if (source === "tablo_3") {
+      const iOpt = document.getElementById("ip_blok_select")?.selectedOptions?.[0];
+      selLabel = iOpt?.dataset.label || "";
+    }
+
+    dispInput.value = buildDisplayName(l1Name, selLabel);
   }
 
   window.onCustomerChange = function () {
@@ -420,6 +747,7 @@
       if (newBox) newBox.style.display = "block";
       if (infoEl) infoEl.style.display = "none";
       if (locNameInput) locNameInput.required = true;
+      window.syncAUcuFromInputs();
       return;
     }
 
@@ -429,6 +757,7 @@
     const opt = locSel.options[locSel.selectedIndex];
     if (!opt || !opt.value) {
       if (infoEl) infoEl.style.display = "none";
+      window.syncAUcuFromInputs();
       return;
     }
 
@@ -437,53 +766,99 @@
     if (opt.dataset.code) parts.push(`Kod: ${opt.dataset.code}`);
     const cityDist = [opt.dataset.district, opt.dataset.city].filter(Boolean).join("/");
     if (cityDist) parts.push(cityDist);
+    if (opt.dataset.address) parts.push(opt.dataset.address);
     if (infoEl) {
       infoEl.textContent = parts.join(" · ");
       infoEl.style.display = parts.length ? "block" : "none";
     }
+
+    window.syncAUcuFromInputs();
   };
 
-  window.onServiceTypeChange = function () {
-    const typeSel = document.getElementById("service_type");
+  window.onL1ServiceChange = function () {
+    const l1Sel = document.getElementById("l1_servis_adi");
+    const billingSel = document.getElementById("billing_frequency");
+    const typeHidden = document.getElementById("service_type");
     const subBox = document.getElementById("service_subquestions");
     const titleEl = document.getElementById("subquestions_title");
     const speedLabel = document.getElementById("speed_label");
     const speedSel = document.getElementById("speed_select");
-    if (!typeSel || !speedSel || !subBox) return;
+    const commitWrap = document.getElementById("commitment_wrap");
+    const addonsBox = document.getElementById("addons_subpanel");
+    const extraBox = document.getElementById("accmnger_install_section");
+    const p2pBox = document.getElementById("p2p_extra_fields");
+    const p2pDetailWrap = document.getElementById("p2p_circuit_detail_wrap");
+    const p2pTypeWrap = document.getElementById("p2p_circuit_type_wrap");
+    const dispInput = document.getElementById("servis_gosterim_adi");
 
-    const typeVal = typeSel.value;
+    if (!l1Sel) return;
+    if (dispInput) dispInput.dataset.manual = "";
+
+    const l1Val = l1Sel.value;
+    const opt = l1Sel.selectedOptions[0];
+    const source = opt?.dataset.source || "";
+    const svcType = opt?.dataset.type || "metro";
+    const defaultBilling = opt?.dataset.billing || "aylık";
+
+    if (typeHidden) typeHidden.value = svcType;
+    if (billingSel) billingSel.value = defaultBilling;
+
+    const isOneTime = source === "one_time";
+    if (addonsBox) addonsBox.style.display = isOneTime ? "none" : "block";
+    if (extraBox) extraBox.style.display = isOneTime ? "none" : "block";
+
+    const showMeIfP2p = l1Val === "ME IF Internet Hizmeti";
+    const showP2pCap = l1Val === "P2P Kapasite Hizmeti";
+    if (p2pBox) p2pBox.style.display = showMeIfP2p || showP2pCap ? "grid" : "none";
+    if (p2pDetailWrap) p2pDetailWrap.style.display = showMeIfP2p ? "block" : "none";
+    if (p2pTypeWrap) p2pTypeWrap.style.display = showP2pCap ? "block" : "none";
+
     speedSel.innerHTML = '<option value="">— Hız seçin —</option>';
 
-    if (!typeVal || !CATALOG.speedsByType[typeVal]) {
-      subBox.style.display = "none";
-      window.recalculateAmount();
-      return;
+    if (source === "tablo_1") {
+      if (subBox) subBox.style.display = "block";
+      if (commitWrap) commitWrap.style.display = "block";
+      if (titleEl) titleEl.textContent = `${l1Val} — Ön Seçim (Tablo-1)`;
+      if (speedLabel) speedLabel.textContent = "Servis Hız Seçimi (Tablo-1) *";
+
+      const rows = Object.values(CATALOG.speedsByType[svcType] || CATALOG.speedsByType.metro || {});
+      rows.forEach((r) => {
+        const o = document.createElement("option");
+        o.value = `${svcType}_${r.key}`;
+        o.textContent = `${r.label} (Tarife: ${fmtTL(r.tarife)} · 12A: ${fmtTL(r.p12)} · 24A: ${fmtTL(r.p24)})`;
+        o.dataset.label = r.label;
+        o.dataset.tarife = r.tarife ?? "";
+        o.dataset.p12 = r.p12 ?? "";
+        o.dataset.p24 = r.p24 ?? "";
+        speedSel.appendChild(o);
+      });
+      if (rows.length > 0) speedSel.selectedIndex = 1;
+    } else {
+      if (subBox) subBox.style.display = "none";
+      if (commitWrap) commitWrap.style.display = "none";
     }
 
-    subBox.style.display = "block";
-    if (titleEl) titleEl.textContent = `${typeVal.toUpperCase()} Servis Detayları (Hız ve Taahhüt)`;
-    if (speedLabel) speedLabel.textContent = typeVal === "p2p" ? "P2P Kapasite / Hız *" : `${typeVal.toUpperCase()} Hız (Mbps) *`;
+    refreshDisplayName(true);
+    window.recalculateAmount();
+  };
 
-    const rows = Object.values(CATALOG.speedsByType[typeVal]);
-    rows.forEach((r) => {
-      const opt = document.createElement("option");
-      opt.value = `${typeVal}_${r.key}`;
-      opt.textContent = `${r.label} (Tarife: ${fmtTL(r.tarife)} · 12A: ${fmtTL(r.p12)} · 24A: ${fmtTL(r.p24)})`;
-      opt.dataset.label = r.label;
-      opt.dataset.tarife = r.tarife ?? "";
-      opt.dataset.p12 = r.p12 ?? "";
-      opt.dataset.p24 = r.p24 ?? "";
-      speedSel.appendChild(opt);
-    });
+  window.onCatalogSelectionChange = function () {
+    refreshDisplayName(false);
+    window.recalculateAmount();
+  };
 
-    if (rows.length > 0) {
-      speedSel.selectedIndex = 1;
+  window.onAddonChange = function (kind) {
+    const l1Sel = document.getElementById("l1_servis_adi");
+    const source = l1Sel?.selectedOptions?.[0]?.dataset.source || "";
+    if ((kind === "kabin" && source === "tablo_2") || (kind === "ip" && source === "tablo_3")) {
+      refreshDisplayName(false);
     }
     window.recalculateAmount();
   };
 
   window.recalculateAmount = function () {
-    const typeVal = document.getElementById("service_type")?.value || "";
+    const l1Sel = document.getElementById("l1_servis_adi");
+    const source = l1Sel?.selectedOptions?.[0]?.dataset.source || "";
     const speedSel = document.getElementById("speed_select");
     const commitSel = document.getElementById("commitment_select");
     const kabinSel = document.getElementById("kabin_u_select");
@@ -491,12 +866,13 @@
     const unitPriceInput = document.getElementById("unit_price");
     const nameInput = document.getElementById("product_name");
     const speedInput = document.getElementById("internet_hiz");
+    const dispInput = document.getElementById("servis_gosterim_adi");
     const breakdownEl = document.getElementById("amount_breakdown");
 
     let serviceAmount = 0;
-    let serviceDesc = "Servis seçilmedi";
+    let serviceDesc = "Seçim yapılmadı";
 
-    if (typeVal && speedSel && speedSel.value) {
+    if (source === "tablo_1" && speedSel && speedSel.value) {
       const sOpt = speedSel.options[speedSel.selectedIndex];
       const cOpt = commitSel ? commitSel.options[commitSel.selectedIndex] : null;
       const tier = cOpt ? cOpt.dataset.tier : "tarife";
@@ -510,12 +886,10 @@
       if (tier === "24") serviceAmount = (p24 ?? pTarife) ?? 0;
 
       const sLabel = sOpt.dataset.label || sOpt.value;
-      serviceDesc = `${typeVal.toUpperCase()} ${sLabel} (${cOpt ? cOpt.textContent : tier})`;
-      if (nameInput) nameInput.value = `${sLabel} (${typeVal.toUpperCase()})`;
+      serviceDesc = `${l1Sel.value} ${sLabel} (${cOpt ? cOpt.textContent : tier})`;
       if (speedInput) speedInput.value = sLabel;
-    } else {
-      if (nameInput) nameInput.value = "";
-      if (speedInput) speedInput.value = "";
+    } else if (speedInput) {
+      speedInput.value = "";
     }
 
     const kabinOpt = kabinSel && kabinSel.selectedIndex >= 0 ? kabinSel.options[kabinSel.selectedIndex] : null;
@@ -525,12 +899,18 @@
     const ipAmount = ipSel && ipSel.value && ipOpt ? (toNum(ipOpt.dataset.price) ?? 0) : 0;
 
     const unitTotal = serviceAmount + kabinAmount + ipAmount;
-    if (unitPriceInput) unitPriceInput.value = unitTotal.toFixed(2);
+    if (source && unitPriceInput) {
+      unitPriceInput.value = unitTotal.toFixed(2);
+    }
+
+    if (nameInput && dispInput) {
+      nameInput.value = dispInput.value;
+    }
 
     if (breakdownEl) {
       breakdownEl.innerHTML =
         `Servis: ${serviceDesc} = <strong>${fmtTL(serviceAmount)}</strong>` +
-        (kabinSel && kabinSel.value ? ` + Kabin (${kabinSel.value}U): <strong>${fmtTL(kabinAmount)}</strong>` : "") +
+        (kabinSel && kabinSel.value ? ` + Kabin (${kabinSel.value}): <strong>${fmtTL(kabinAmount)}</strong>` : "") +
         (ipSel && ipSel.value ? ` + IP (${ipSel.value}): <strong>${fmtTL(ipAmount)}</strong>` : "") +
         ` → <strong>Birim Fiyat: ${fmtTL(unitTotal)}</strong>`;
     }
@@ -552,4 +932,5 @@
   window.onLocationSelectChange();
   window.recalculateAmount();
 </script>
-{% endblock %}
+{% endblock %} ```[cite: 1] Once you drop this into `visuals/templates/services/form.html` and save, hard-refresh
+`/servisler/new` (`Ctrl + F5`) to test selecting each L1 product against your catalog prices.
