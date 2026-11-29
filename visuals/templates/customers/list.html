@@ -59,6 +59,8 @@
       </div>
 
       <!-- Müşteri altındaki Lokasyonlar (varsayılan gizli) -->
+      <!-- Müşteri altındaki Lokasyonlar ve Atanmamış Servisler (varsayılan gizli) -->
+      {% set c_unassigned = c.unassigned_services if c.unassigned_services is defined else [] %}
       <div class="tree-children" id="{{ c_panel_id }}" style="display: none">
         {% if c_locs %} {% for loc in c_locs %} {% set loc_id = loc.id if loc.id is defined else loop.index %} {% set
         loc_label = loc.label if loc.label is defined and loc.label else ('Lokasyon #' ~ loc_id) %} {% set loc_code =
@@ -103,14 +105,16 @@
               <div class="tree-left">
                 <span class="service-dot">•</span>
                 <span class="tree-title"
-                  >{{ srv.product_name or srv.hizmet_turu or srv.name or ('Servis #' ~ srv.id) }}</span
+                  >{{ srv.paket_adi or srv.product_name or srv.hizmet_turu or srv.name or ('Servis #' ~ srv.id) }}</span
                 >
-                {% if srv.durum %}
-                <span class="badge blue">{{ srv.durum }}</span>
+                {% if srv.service_type %}
+                <span class="badge muted">{{ srv.service_type }}</span>
+                {% endif %} {% if srv.durum or srv.status %}
+                <span class="badge blue">{{ srv.durum or srv.status }}</span>
                 {% endif %}
               </div>
               <div class="actions tree-actions">
-                <a class="btn ghost sm" href="/servisler">Detay</a>
+                <a class="btn ghost sm" href="/services/{{ srv.id }}">Detayları Gör</a>
               </div>
             </div>
             {% endfor %} {% else %}
@@ -118,19 +122,39 @@
             {% endif %}
           </div>
         </div>
+        {% endfor %} {% for srv in c_unassigned %}
+        <div class="tree-row service-row">
+          <div class="tree-left">
+            <span class="service-dot">•</span>
+            <span class="tree-title"
+              >{{ srv.paket_adi or srv.product_name or srv.hizmet_turu or srv.name or ('Servis #' ~ srv.id) }}</span
+            >
+            <span class="badge muted">Lokasyonsuz</span>
+            {% if srv.service_type %}
+            <span class="badge muted">{{ srv.service_type }}</span>
+            {% endif %} {% if srv.durum or srv.status %}
+            <span class="badge blue">{{ srv.durum or srv.status }}</span>
+            {% endif %}
+          </div>
+          <div class="actions tree-actions">
+            <a class="btn ghost sm" href="/services/{{ srv.id }}">Detayları Gör</a>
+          </div>
+        </div>
         {% endfor %} {% elif c_all_services %} {% for srv in c_all_services %}
         <div class="tree-row service-row">
           <div class="tree-left">
             <span class="service-dot">•</span>
             <span class="tree-title"
-              >{{ srv.product_name or srv.hizmet_turu or srv.name or ('Servis #' ~ srv.id) }}</span
+              >{{ srv.paket_adi or srv.product_name or srv.hizmet_turu or srv.name or ('Servis #' ~ srv.id) }}</span
             >
-            {% if srv.durum %}
-            <span class="badge blue">{{ srv.durum }}</span>
+            {% if srv.service_type %}
+            <span class="badge muted">{{ srv.service_type }}</span>
+            {% endif %} {% if srv.durum or srv.status %}
+            <span class="badge blue">{{ srv.durum or srv.status }}</span>
             {% endif %}
           </div>
           <div class="actions tree-actions">
-            <a class="btn ghost sm" href="/servisler">Detay</a>
+            <a class="btn ghost sm" href="/services/{{ srv.id }}">Detayları Gör</a>
           </div>
         </div>
         {% endfor %} {% else %}
@@ -340,7 +364,10 @@
       fb.style.display = "block";
       fb.style.color = "#2e7d32";
       fb.textContent = `"${data.location.label}" kaydedildi (Tekil Lokasyon Kodu: ${data.location.lokasyon_kodu}).`;
-      setTimeout(() => closeLocationModal(), 900);
+      setTimeout(() => {
+        closeLocationModal();
+        window.location.reload();
+      }, 600);
     } catch (err) {
       fb.style.display = "block";
       fb.style.color = "#c62828";

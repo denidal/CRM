@@ -111,19 +111,25 @@ def _build_customer_service_tree(
     q: str | None = None,
     durum: str | None = None,
 ) -> list[dict]:
+    from data.models.service_sale import ServiceLocation
+
     raw = CustomerService(db).list_customers(q=q, durum=None)
     sales_by_customer: dict[int, list[dict]] = {}
     for s in _all_sales(db):
         d = sale_dict(s)
+        d["id"] = d.get("id") or s.id
         loc_id = d.get("location_id")
         if loc_id is None:
-            loc_id = (
-                d.get("address_id")
-                if d.get("address_id") is not None
-                else getattr(s, "address_id", None)
-            )
-        d["location_id"] = loc_id
+            loc_id = getattr(s, "location_id", None)
+        d["location_id"] = int(loc_id) if loc_id is not None else None
         sales_by_customer.setdefault(s.customer_id, []).append(d)
+
+    all_service_locs = list(
+        db.scalars(select(ServiceLocation).order_by(ServiceLocation.id.asc())).all()
+    )
+    service_locs_by_customer: dict[int, list[ServiceLocation]] = {}
+    for sl in all_service_locs:
+        service_locs_by_customer.setdefault(sl.customer_id, []).append(sl)
 
     rows = []
     for c in raw:
@@ -132,48 +138,52 @@ def _build_customer_service_tree(
         if not durum and (c.durum or "").casefold() in {"arsiv", "archived"}:
             continue
 
-        c_services = sales_by_customer.get(c.id)
-        if c_services is None:
-            c_services = []
-            for s in (c.service_sales or []):
-                d = sale_dict(s)
-                loc_id = d.get("location_id")
-                if loc_id is None:
-                    loc_id = (
-                        d.get("address_id")
-                        if d.get("address_id") is not None
-                        else getattr(s, "address_id", None)
-                    )
-                d["location_id"] = loc_id
-                c_services.append(d)
+        c_services = sales_by_customer.get(c.id, [])
+        locations: list[dict] = []
+        loc_map: dict[int, dict] = {}
 
-        raw_locs = list(c.addresses or [])
-        known_loc_ids = {addr.id for addr in raw_locs if getattr(addr, "id", None) is not None}
+        # Primary locations come from ServiceLocation because service_sales.location_id references service_locations.id
+        for sl in service_locs_by_customer.get(c.id, []):
+            lid = int(sl.id)
+            entry = {
+                "id": lid,
+                "label": sl.lokasyon_adi or f"Lokasyon #{lid}",
+                "lokasyon_kodu": sl.lokasyon_kodu,
+                "adres_kodu": sl.lokasyon_kodu,
+                "il": sl.il,
+                "ilce": sl.ilce,
+                "otel_adres": sl.acik_adres,
+                "services": [],
+            }
+            locations.append(entry)
+            loc_map[lid] = entry
 
-        services_by_loc: dict[int, list[dict]] = {}
+        # Also include CustomerAddress entries that don't collide with a ServiceLocation ID
+        for addr in (c.addresses or []):
+            lid = int(addr.id)
+            if lid in loc_map:
+                continue
+            loc_code = getattr(addr, "lokasyon_kodu", None) or addr.adres_kodu
+            entry = {
+                "id": lid,
+                "label": addr.label or f"Lokasyon #{lid}",
+                "lokasyon_kodu": loc_code,
+                "adres_kodu": loc_code,
+                "il": addr.il,
+                "ilce": addr.ilce,
+                "otel_adres": addr.otel_adres,
+                "services": [],
+            }
+            locations.append(entry)
+            loc_map[lid] = entry
+
         unassigned_services: list[dict] = []
         for srv in c_services:
-            loc_id = srv.get("location_id")
-            if loc_id is not None and loc_id in known_loc_ids:
-                services_by_loc.setdefault(loc_id, []).append(srv)
+            lid = srv.get("location_id")
+            if lid is not None and int(lid) in loc_map:
+                loc_map[int(lid)]["services"].append(srv)
             else:
                 unassigned_services.append(srv)
-
-        locations = []
-        for addr in raw_locs:
-            loc_code = getattr(addr, "lokasyon_kodu", None) or addr.adres_kodu
-            locations.append(
-                {
-                    "id": addr.id,
-                    "label": addr.label or f"Lokasyon #{addr.id}",
-                    "lokasyon_kodu": loc_code,
-                    "adres_kodu": loc_code,
-                    "il": addr.il,
-                    "ilce": addr.ilce,
-                    "otel_adres": addr.otel_adres,
-                    "services": services_by_loc.get(addr.id, []),
-                }
-            )
 
         rows.append(
             {
@@ -443,7 +453,10 @@ def servis_create(
 ):
     from data.models.service_sale import COMMITMENT_OPTIONS, SERVICE_STATUSES
     from system.services.finance_service import FinanceService
+    from system.domain.service_hierarchy import normalize_service_type
 
+    resolved_service_type = normalize_service_type(service_type or "internet")
+    
     try:
         clean_price = (
             float(unit_price.replace(".", "").replace(",", "."))
@@ -460,7 +473,7 @@ def servis_create(
             "lokasyon_il": lokasyon_il,
             "lokasyon_ilce": lokasyon_ilce,
             "lokasyon_adres": lokasyon_adres,
-            "service_type": service_type,
+            "service_type": resolved_service_type,
             "taahhut_suresi": taahhut_suresi,
             "paket_adi": resolved_name or None,
             "internet_hiz": (internet_hiz or resolved_name) or None,
@@ -879,29 +892,31 @@ def radius_attach(
         )
 
 
-@router.get("/services/{service_id}/radius", response_class=HTMLResponse)
-def service_radius_form(request: Request, service_id: int, db: Session = Depends(get_db)):
-    from system.services.radius_service import RadiusService
-
+@router.get("/services/{service_id}", response_class=HTMLResponse)
+def service_detail(request: Request, service_id: int, db: Session = Depends(get_db)):
     sale = ServiceSaleService(db).get(service_id)
     if not sale:
         return HTMLResponse("Hizmet bulunamadı", status_code=404)
-    try:
-        users = RadiusService(db).search(limit=200, unassigned_only=True)
-    except Exception:
-        users = []
-    return templates.TemplateResponse(
-        request,
-        "services/radius.html",
-        {
-            "sale": sale,
-            "users": users,
-            "pops": PopRepository(db).list(only_active=True),
-            "title": f"RADIUS · Hizmet #{service_id}",
-            "error": None,
-        },
+
+    customer = CustomerService(db).get(sale.customer_id)
+    row = sale_dict(sale)
+    row["customer_name"] = customer.otel_adi if customer else f"#{sale.customer_id}"
+    row["musteri_no"] = (
+        (customer.musteri_no or f"MST{customer.id:03d}")
+        if customer
+        else f"MST{sale.customer_id:03d}"
     )
 
+    return templates.TemplateResponse(
+        request,
+        "services/detail.html",
+        {
+            "sale": sale,
+            "row": row,
+            "customer": customer,
+            "title": f"Servis Detayı · #{service_id}",
+        },
+    )
 
 @router.post("/services/{service_id}/radius")
 def service_radius_save(

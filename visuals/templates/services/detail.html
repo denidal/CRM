@@ -1,0 +1,45 @@
+{% extends "base.html" %} {% block content %}
+<div class="page-head">
+  <div>
+    <h1>{{ row.paket_adi or row.internet_hiz or ('Servis #' ~ row.id) }}</h1>
+    <div class="page-meta">
+      Servis ID #{{ row.id }} · Müşteri:
+      <a href="/customers/{{ row.customer_id }}"><strong>{{ row.customer_name }}</strong></a>
+      {% if row.musteri_no %} · <span class="badge blue">{{ row.musteri_no }}</span>{% endif %}
+    </div>
+  </div>
+  <div class="toolbar" style="margin: 0">
+    <a class="btn ghost" href="/services/{{ row.id }}/radius">RADIUS Ayarla</a>
+    <a class="btn ghost" href="/servisler">Servisler</a>
+    <a class="btn ghost" href="/customers">Müşteri & Servisler</a>
+  </div>
+</div>
+
+<section class="panel">
+  <div class="panel-head"><h2>Genel & Ticari Bilgiler</h2></div>
+  <div class="grid-3">
+    <div><strong>HİZMET TÜRÜ:</strong> {{ row.service_type or '—' }}</div>
+    <div><strong>DURUM:</strong> <span class="badge blue">{{ row.status or row.contract_durum or '—' }}</span></div>
+    <div><strong>PAKET / HIZ:</strong> {{ row.paket_adi or row.internet_hiz or '—' }}</div>
+    <div><strong>TAAHHÜT SÜRESİ:</strong> {{ row.taahhut_suresi or row.sozlesme_suresi or '—' }}</div>
+    <div><strong>ÜCRET:</strong> {{ row.fiyat if row.fiyat is not none else '—' }} {{ row.para_birimi or 'TL' }}</div>
+    <div><strong>SÖZLEŞME NO:</strong> {{ row.sozlesme_no or '—' }}</div>
+    <div><strong>BAŞLANGIÇ TARİHİ:</strong> {{ row.sozlesme_baslangic_tarihi or '—' }}</div>
+    <div><strong>BİTİŞ TARİHİ:</strong> {{ row.sozlesme_bitis_tarihi or '—' }}</div>
+    <div><strong>LOKASYON:</strong> {{ row.lokasyon_adi or row.location_id or '—' }}</div>
+  </div>
+</section>
+
+<section class="panel">
+  <div class="panel-head"><h2>Teknik & Bağlantı Bilgileri</h2></div>
+  <div class="grid-3">
+    <div><strong>POP:</strong> {{ row.pop_adi or row.pop_kodu or row.pop_id or '—' }}</div>
+    <div><strong>RADIUS KULLANICI:</strong> {{ row.radius_username or '—' }}</div>
+    <div><strong>HAT NO:</strong> {{ row.hat_no or '—' }}</div>
+    <div><strong>SWITCH:</strong> {{ row.switch_name or '—' }}</div>
+    <div><strong>VLAN ID:</strong> {{ row.vlan_id or '—' }}</div>
+    <div><strong>PORT ID:</strong> {{ row.port_id or '—' }}</div>
+    <div><strong>STATİK IP:</strong> {{ row.assigned_ip or '—' }}</div>
+  </div>
+</section>
+{% endblock %}

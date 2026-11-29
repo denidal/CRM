@@ -111,10 +111,10 @@
     <tbody>
       {% for s in services %}
       <tr>
-        <td>{{ s.product_name or s.hizmet_turu or ('Servis #' ~ s.id) }}</td>
-        <td><span class="badge blue">{{ s.durum or '—' }}</span></td>
+        <td>{{ s.paket_adi or s.product_name or s.hizmet_turu or ('Servis #' ~ s.id) }}</td>
+        <td><span class="badge blue">{{ s.durum or s.status or '—' }}</span></td>
         <td style="text-align: right">
-          <a class="btn ghost sm" href="/servisler">Servis Detayı</a>
+          <a class="btn ghost sm" href="/services/{{ s.id }}">Detayları Gör</a>
         </td>
       </tr>
       {% endfor %}
