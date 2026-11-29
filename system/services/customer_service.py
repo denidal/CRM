@@ -208,14 +208,11 @@ class CustomerService:
         return self.db.execute(stmt).scalar_one_or_none()
 
     def generate_unique_location_code(self, customer_id: int) -> str:
+        customer = self.repo.get(customer_id, include_services=False)
+        cust_code = customer.musteri_no if customer and customer.musteri_no else f"IF{customer_id:04d}"
         existing = set(self.db.execute(select(ServiceLocation.lokasyon_kodu)).scalars().all())
-        seq = len(existing) + 1
-        while True:
-            code = f"LOC-{seq:04d}"
-            if code not in existing:
-                return code
-            seq += 1
-
+        return next_if_location_code(cust_code, existing)
+    
     def _sync_primary_flat(self, customer_id: int) -> None:
         customer = self.repo.get(customer_id)
         if not customer:
@@ -281,11 +278,17 @@ class CustomerService:
         data = self._normalize(payload)
         self._validate_faz0_fields(data)
         self._validate_required_documents(documents)
-
+        from system.domain.service_hierarchy import (
+            next_if_customer_code,
+            next_if_location_code,
+        )
         if not data.get("yetkili_kisi"):
             full_name = f"{data.get('yetkili_adi') or ''} {data.get('yetkili_soyadi') or ''}".strip()
             if full_name:
                 data["yetkili_kisi"] = full_name
+        if not (data.get("musteri_no") or "").strip():
+            existing_nos = set(self.db.execute(select(Customer.musteri_no)).scalars().all())
+            data["musteri_no"] = next_if_customer_code(existing_nos)
 
         data.setdefault("durum", "aktif")
         customer = self.repo.create(data)

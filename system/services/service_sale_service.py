@@ -16,7 +16,10 @@ from data.models.service_sale import (
 from data.repositories.customer_repo import CustomerRepository
 from data.repositories.service_repo import ServiceSaleRepository
 from system.domain.service_hierarchy import (
+    L1_CATALOG_RULES,
     assert_service_under_customer,
+    format_service_display_name,
+    next_if_location_code,
     normalize_service_type,
 )
 
@@ -47,6 +50,13 @@ class ServiceSaleService:
                     "ADD COLUMN IF NOT EXISTS taahhut_suresi VARCHAR(30) DEFAULT 'taahhutsuz'"
                 )
             )
+            for col_sql in (
+                "ALTER TABLE service_sales ADD COLUMN IF NOT EXISTS a_ucu TEXT",
+                "ALTER TABLE service_sales ADD COLUMN IF NOT EXISTS billing_frequency VARCHAR(30) DEFAULT 'Aylık'",
+                "ALTER TABLE service_sales ADD COLUMN IF NOT EXISTS l1_servis_adi VARCHAR(120)",
+                "ALTER TABLE service_sales ADD COLUMN IF NOT EXISTS servis_gosterim_adi VARCHAR(200)",
+            ):
+                self.db.execute(text(col_sql))
             self.db.execute(
                 text(
                     "ALTER TABLE service_sales "
@@ -107,18 +117,18 @@ class ServiceSaleService:
         self.db.flush()
         return loc
 
-    def _generate_location_code(self) -> str:
-        """Kısa formatta benzersiz lokasyon kodu üretir: LOC-0001, LOC-0002..."""
+    def _generate_location_code(self, customer_id: int | None = None) -> str:
+        """IFxxxxA1..IFxxxxZ9 formatında benzersiz lokasyon kodu üretir."""
+        cust_code = None
+        if customer_id:
+            cust = self.customers.get(customer_id, include_services=False)
+            cust_code = getattr(cust, "musteri_no", None) if cust else None
         existing_codes = set(
             self.db.execute(select(ServiceLocation.lokasyon_kodu)).scalars().all()
         )
-        seq = len(existing_codes) + 1
-        while True:
-            candidate = f"LOC-{seq:04d}"
-            if candidate not in existing_codes:
-                return candidate
-            seq += 1
+        return next_if_location_code(cust_code, existing_codes)
 
+    
     def log_status_change(
         self,
         service_sale_id: int,
@@ -213,6 +223,45 @@ class ServiceSaleService:
             data["sozlesme_bitis_tarihi"] = start + timedelta(days=365 * years)
 
         sale = self.repo.create(data)
+
+        customer = self.customers.get(customer_id, include_services=False)
+        if not customer:
+            raise ValueError("Müşteri bulunamadı")
+
+        loc = self.get_or_create_location(
+            customer_id,
+            location_id=payload.get("location_id"),
+            lokasyon_adi=payload.get("lokasyon_adi"),
+            il=payload.get("lokasyon_il"),
+            ilce=payload.get("lokasyon_ilce"),
+            acik_adres=payload.get("lokasyon_adres"),
+        )
+        if not loc and payload.get("require_location"):
+            raise ValueError("Servis için lokasyon seçilmeli veya yeni lokasyon adı girilmelidir.")
+
+        l1_name = (payload.get("l1_servis_adi") or "").strip()
+        raw_type = (payload.get("service_type") or l1_name or "").strip().lower()
+        service_type = "p2p" if raw_type == "p2p" else normalize_service_type(raw_type)
+
+        rule = L1_CATALOG_RULES.get(l1_name, {})
+        default_billing = rule.get("billing") or ("Tek Seferlik" if service_type in {"one_time"} else "Aylık")
+        billing_frequency = (payload.get("billing_frequency") or default_billing).strip()
+
+        raw_selection = (payload.get("internet_hiz") or payload.get("paket_adi") or "").strip()
+        display_name = (
+            (payload.get("servis_gosterim_adi") or "").strip()
+            or (format_service_display_name(l1_name, raw_selection) if l1_name else (raw_selection or None))
+        )
+
+        # Auto-populate A Ucu from location address or customer primary address if not manually provided
+        a_ucu = (payload.get("a_ucu") or "").strip()
+        if not a_ucu:
+            if loc:
+                a_ucu = (loc.acik_adres or loc.lokasyon_adi or "").strip()
+            if not a_ucu:
+                a_ucu = (getattr(customer, "otel_adres", None) or "").strip()
+
+
 
         # 3) İlk statü logu
         self.log_status_change(
