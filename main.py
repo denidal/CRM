@@ -145,3 +145,10 @@ if __name__ == "__main__":
         reload=reload,
         reload_dirs=[str(BASE_DIR)] if reload else None,
     )
+    print("[boot] 1. importing data.models...", flush=True)
+    import data.models  # noqa: F401
+    print("[boot] 2. importing system.api...", flush=True)
+    from system.api import build_api_router
+    print("[boot] 3. importing visuals.routes.pages...", flush=True)
+    from visuals.routes.pages import router as pages_router
+    print("[boot] 4. imports complete", flush=True)
