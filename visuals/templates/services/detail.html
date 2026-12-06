@@ -1,7 +1,8 @@
-{% extends "base.html" %} {% block content %} {% set title_text = row.servis_gosterim_adi or row.paket_adi or
-row.internet_hiz or row.l1_servis_adi or ('Servis #' ~ row.id) %} {% set cur_status = row.durum or row.status or
-row.contract_durum or '—' %} {% set manager_val = row.acc_mnger or row.sales_channel or (customer.yetkili_kisi if
-customer and customer.yetkili_kisi else '—') %}
+{% extends "base.html" %}
+{% block content %}
+{% set title_text = row.servis_gosterim_adi or row.paket_adi or row.internet_hiz or row.l1_servis_adi or ('Servis #' ~ row.id) %}
+{% set cur_status = row.durum or row.status or row.contract_durum or '—' %}
+{% set manager_val = row.acc_mnger or row.sales_channel or (customer.yetkili_kisi if customer and customer.yetkili_kisi else '—') %}
 
 <div class="page-head">
   <div>
@@ -23,13 +24,14 @@ customer and customer.yetkili_kisi else '—') %}
     <button type="button" class="btn green" id="toggle-edit-btn" onclick="toggleEditMode()">Düzenle</button>
     <a class="btn ghost" href="/services/{{ row.id }}/radius">RADIUS Ayarla</a>
     <a class="btn ghost" href="/servisler">Servisler</a>
-    <a class="btn ghost" href="/customers">Müşteri &amp; Servisler</a>
+    <a class="btn ghost" href="/customers">Müşteri & Servisler</a>
   </div>
 </div>
 
 {% if saved %}
 <div class="alert success" style="margin-bottom: 14px">Değişiklikler kaydedildi.</div>
-{% endif %} {% if error %}
+{% endif %}
+{% if error %}
 <div class="alert error" style="margin-bottom: 14px">{{ error }}</div>
 {% endif %}
 
@@ -37,7 +39,7 @@ customer and customer.yetkili_kisi else '—') %}
 <div id="detail-readonly">
   <section class="panel srv-card">
     <div class="panel-head">
-      <h2>Genel &amp; Ticari Bilgiler</h2>
+      <h2>Genel & Ticari Bilgiler</h2>
     </div>
     <div class="srv-grid">
       <div class="srv-item">
@@ -47,12 +49,10 @@ customer and customer.yetkili_kisi else '—') %}
         <span class="srv-label">Hizmet Türü</span><span class="srv-val">{{ row.service_type or '—' }}</span>
       </div>
       <div class="srv-item">
-        <span class="srv-label">Durum</span
-        ><span class="srv-val"><span class="badge blue">{{ cur_status }}</span></span>
+        <span class="srv-label">Durum</span><span class="srv-val"><span class="badge blue">{{ cur_status }}</span></span>
       </div>
       <div class="srv-item">
-        <span class="srv-label">Gösterim İsmi</span
-        ><span class="srv-val">{{ row.servis_gosterim_adi or row.paket_adi or '—' }}</span>
+        <span class="srv-label">Gösterim İsmi</span><span class="srv-val">{{ row.servis_gosterim_adi or row.paket_adi or '—' }}</span>
       </div>
       <div class="srv-item">
         <span class="srv-label">Hız / Kapasite</span><span class="srv-val">{{ row.internet_hiz or '—' }}</span>
@@ -61,8 +61,7 @@ customer and customer.yetkili_kisi else '—') %}
         <span class="srv-label">Faturalama Şekli</span><span class="srv-val">{{ row.billing_frequency or '—' }}</span>
       </div>
       <div class="srv-item">
-        <span class="srv-label">Taahhüt Süresi</span
-        ><span class="srv-val">{{ row.taahhut_suresi or row.sozlesme_suresi or '—' }}</span>
+        <span class="srv-label">Taahhüt Süresi</span><span class="srv-val">{{ row.taahhut_suresi or row.sozlesme_suresi or '—' }}</span>
       </div>
       <div class="srv-item">
         <span class="srv-label">Ücret</span>
@@ -74,15 +73,13 @@ customer and customer.yetkili_kisi else '—') %}
         <span class="srv-label">Sözleşme No</span><span class="srv-val">{{ row.sozlesme_no or '—' }}</span>
       </div>
       <div class="srv-item">
-        <span class="srv-label">Başlangıç Tarihi</span
-        ><span class="srv-val">{{ row.sozlesme_baslangic_tarihi or '—' }}</span>
+        <span class="srv-label">Başlangıç Tarihi</span><span class="srv-val">{{ row.sozlesme_baslangic_tarihi or '—' }}</span>
       </div>
       <div class="srv-item">
         <span class="srv-label">Bitiş Tarihi</span><span class="srv-val">{{ row.sozlesme_bitis_tarihi or '—' }}</span>
       </div>
       <div class="srv-item">
-        <span class="srv-label">Lokasyon</span
-        ><span class="srv-val">{{ row.lokasyon_adi or row.location_id or '—' }}</span>
+        <span class="srv-label">Lokasyon</span><span class="srv-val">{{ row.lokasyon_adi or row.location_id or '—' }}</span>
       </div>
       <div class="srv-item srv-span-all">
         <span class="srv-label">A Ucu</span><span class="srv-val">{{ row.a_ucu or '—' }}</span>
@@ -92,7 +89,7 @@ customer and customer.yetkili_kisi else '—') %}
 
   <section class="panel srv-card">
     <div class="panel-head">
-      <h2>AccMnger, Teknik &amp; Kurulum Bilgileri</h2>
+      <h2>AccMnger, Teknik & Kurulum Bilgileri</h2>
     </div>
     <div class="srv-grid">
       <div class="srv-item">
@@ -105,12 +102,10 @@ customer and customer.yetkili_kisi else '—') %}
         <span class="srv-label">Sağlayıcı</span><span class="srv-val">{{ row.provider_code or '—' }}</span>
       </div>
       <div class="srv-item">
-        <span class="srv-label">Ekipman Sahipliği</span
-        ><span class="srv-val">{{ row.equipment_ownership or '—' }}</span>
+        <span class="srv-label">Ekipman Sahipliği</span><span class="srv-val">{{ row.equipment_ownership or '—' }}</span>
       </div>
       <div class="srv-item">
-        <span class="srv-label">POP</span
-        ><span class="srv-val">{{ row.pop_adi or row.pop_kodu or row.pop_id or '—' }}</span>
+        <span class="srv-label">POP</span><span class="srv-val">{{ row.pop_adi or row.pop_kodu or row.pop_id or '—' }}</span>
       </div>
       <div class="srv-item">
         <span class="srv-label">Switch</span><span class="srv-val">{{ row.switch_name or '—' }}</span>
@@ -140,16 +135,16 @@ customer and customer.yetkili_kisi else '—') %}
 <!-- EDIT FORM -->
 <form id="detail-edit-form" method="post" action="/services/{{ row.id }}" style="display: none">
   <section class="panel srv-card">
-    <div class="panel-head"><h2>Genel &amp; Ticari Bilgileri Düzenle</h2></div>
+    <div class="panel-head"><h2>Genel & Ticari Bilgileri Düzenle</h2></div>
     <div class="srv-form-grid">
       <div class="field">
         <label>Lokasyon</label>
         <select name="location_id">
           <option value="">— Lokasyonsuz —</option>
-          {% for loc in (locations or []) %} {% set lid = loc.id if loc.id is defined else loc.get('id') %} {% set lname
-          = loc.lokasyon_adi if loc.lokasyon_adi is defined else (loc.label if loc.label is defined else ('Lokasyon #' ~
-          lid)) %}
-          <option value="{{ lid }}" {% if (row.location_id|string)="" ="(lid|string)" %}selected{% endif %}>
+          {% for loc in (locations or []) %}
+          {% set lid = loc.id if loc.id is defined else loc.get('id') %}
+          {% set lname = loc.lokasyon_adi if loc.lokasyon_adi is defined else (loc.label if loc.label is defined else ('Lokasyon #' ~ lid)) %}
+          <option value="{{ lid }}" {% if (row.location_id|string) == (lid|string) %}selected{% endif %}>
             {{ lname }}
           </option>
           {% endfor %}
@@ -160,8 +155,9 @@ customer and customer.yetkili_kisi else '—') %}
         <label>Durum</label>
         <select name="status">
           {% for val, label in (statuses or []) %}
-          <option value="{{ val }}" {% if cur_status="" ="val" %}selected{% endif %}>{{ label }} ({{ val }})</option>
-          {% endfor %} {% if cur_status not in ((statuses or []) | map(attribute=0) | list) and cur_status != '—' %}
+          <option value="{{ val }}" {% if cur_status == val %}selected{% endif %}>{{ label }} ({{ val }})</option>
+          {% endfor %}
+          {% if cur_status not in ((statuses or []) | map(attribute=0) | list) and cur_status != '—' %}
           <option value="{{ cur_status }}" selected>{{ cur_status }}</option>
           {% endif %}
         </select>
@@ -195,8 +191,9 @@ customer and customer.yetkili_kisi else '—') %}
       <div class="field">
         <label>Taahhüt Süresi</label>
         <select name="taahhut_suresi">
-          {% set cur_comm = row.taahhut_suresi or 'taahhutsuz' %} {% for val, label in (commitments or []) %}
-          <option value="{{ val }}" {% if cur_comm="" ="val" %}selected{% endif %}>{{ label }}</option>
+          {% set cur_comm = row.taahhut_suresi or 'taahhutsuz' %}
+          {% for val, label in (commitments or []) %}
+          <option value="{{ val }}" {% if cur_comm == val %}selected{% endif %}>{{ label }}</option>
           {% endfor %}
         </select>
       </div>
@@ -234,7 +231,7 @@ customer and customer.yetkili_kisi else '—') %}
   </section>
 
   <section class="panel srv-card">
-    <div class="panel-head"><h2>AccMnger, Teknik &amp; Kurulum Bilgilerini Düzenle</h2></div>
+    <div class="panel-head"><h2>AccMnger, Teknik & Kurulum Bilgilerini Düzenle</h2></div>
     <div class="srv-form-grid">
       <div class="field">
         <label>AccMnger</label>
@@ -265,7 +262,7 @@ customer and customer.yetkili_kisi else '—') %}
         <select name="pop_id">
           <option value="">— POP Seçilmedi —</option>
           {% for p in (pops or []) %}
-          <option value="{{ p.id }}" {% if (row.pop_id|string)="" ="(p.id|string)" %}selected{% endif %}>
+          <option value="{{ p.id }}" {% if (row.pop_id|string) == (p.id|string) %}selected{% endif %}>
             {{ p.pop_adi or p.pop_kodu or ('POP #' ~ p.id) }}
           </option>
           {% endfor %}
@@ -429,8 +426,9 @@ customer and customer.yetkili_kisi else '—') %}
     ro.style.display = shouldEdit ? "none" : "block";
     if (btn) btn.textContent = shouldEdit ? "Önizlemeye Dön" : "Düzenle";
   }
-  {% if error %}
-  document.addEventListener("DOMContentLoaded", () => toggleEditMode(true));
-  {% endif %}
+  const hasError = {{ 'true' if error else 'false' }};
+  if (hasError) {
+    document.addEventListener("DOMContentLoaded", () => toggleEditMode(true));
+  }
 </script>
 {% endblock %}
