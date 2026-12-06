@@ -107,6 +107,114 @@ def _to_try(fiyat, para_birimi: str | None, rate: float) -> float:
     return amount
 
 
+def _build_customer_service_tree(
+    db: Session,
+    q: str | None = None,
+    durum: str | None = None,
+) -> list[dict]:
+    from data.models.service_sale import ServiceLocation
+
+    raw = CustomerService(db).list_customers(q=q, durum=None)
+    sales_by_customer: dict[int, list[dict]] = {}
+    for s in _all_sales(db):
+        d = sale_dict(s)
+        d["id"] = d.get("id") or s.id
+        loc_id = d.get("location_id")
+        if loc_id is None:
+            loc_id = getattr(s, "location_id", None)
+        d["location_id"] = int(loc_id) if loc_id is not None else None
+        sales_by_customer.setdefault(s.customer_id, []).append(d)
+
+    all_service_locs = list(
+        db.scalars(select(ServiceLocation).order_by(ServiceLocation.id.asc())).all()
+    )
+    service_locs_by_customer: dict[int, list[ServiceLocation]] = {}
+    for sl in all_service_locs:
+        service_locs_by_customer.setdefault(sl.customer_id, []).append(sl)
+
+    rows = []
+    for c in raw:
+        if durum and (c.durum or "") != durum:
+            continue
+        if not durum and (c.durum or "").casefold() in {"arsiv", "archived"}:
+            continue
+
+        c_services = sorted(
+            sales_by_customer.get(c.id, []),
+            key=lambda x: int(x.get("id") or 0),
+            reverse=True,
+        )
+        locations: list[dict] = []
+        service_loc_map: dict[int, dict] = {}
+        seen_labels: set[str] = set()
+
+        # 1) Primary locations from service_locations (matches service_sales.location_id)
+        for sl in service_locs_by_customer.get(c.id, []):
+            lid = int(sl.id)
+            label = sl.lokasyon_adi or f"Lokasyon #{lid}"
+            entry = {
+                "id": lid,
+                "label": label,
+                "lokasyon_kodu": sl.lokasyon_kodu,
+                "adres_kodu": sl.lokasyon_kodu,
+                "il": sl.il,
+                "ilce": sl.ilce,
+                "otel_adres": sl.acik_adres,
+                "services": [],
+            }
+            locations.append(entry)
+            service_loc_map[lid] = entry
+            seen_labels.add(label.strip().casefold())
+
+        # 2) Sync any customer_addresses not yet in service_locations so they share ServiceLocation.id
+        for addr in (c.addresses or []):
+            label = (addr.label or f"Adres #{addr.id}").strip()
+            if label.casefold() in seen_labels:
+                continue
+            sl = CustomerService(db)._ensure_service_location_for_address(c.id, addr)
+            lid = int(sl.id)
+            if lid in service_loc_map:
+                continue
+            entry = {
+                "id": lid,
+                "label": sl.lokasyon_adi or label,
+                "lokasyon_kodu": sl.lokasyon_kodu,
+                "adres_kodu": sl.lokasyon_kodu,
+                "il": sl.il or addr.il,
+                "ilce": sl.ilce or addr.ilce,
+                "otel_adres": sl.acik_adres or addr.otel_adres,
+                "services": [],
+            }
+            locations.append(entry)
+            service_loc_map[lid] = entry
+            seen_labels.add(label.casefold())
+
+        unassigned_services: list[dict] = []
+        for srv in c_services:
+            lid = srv.get("location_id")
+            if lid is not None and int(lid) in service_loc_map:
+                service_loc_map[int(lid)]["services"].append(srv)
+            else:
+                unassigned_services.append(srv)
+
+        rows.append(
+            {
+                "id": c.id,
+                "otel_adi": c.otel_adi,
+                "firma_unvan": c.firma_unvan,
+                "musteri_no": c.musteri_no,
+                "irtibat_yetkili_telefon": c.irtibat_yetkili_telefon,
+                "irtibat_yetkili_email": c.irtibat_yetkili_email,
+                "durum": c.durum,
+                "is_ready": is_ready_status(c.durum),
+                "locations": locations,
+                "services": c_services,
+                "unassigned_services": unassigned_services,
+            }
+        )
+    return rows
+
+
 def _dashboard_home(db: Session) -> tuple[dict, list[dict], list[dict]]:
     names = _customer_name_map(db)
     codes = _customer_code_map(db)
@@ -218,44 +326,7 @@ def customers_list(
     durum: str | None = None,
     db: Session = Depends(get_db),
 ):
-    raw = CustomerService(db).list_customers(q=q, durum=None)
-    rows = []
-    
-    for c in raw:
-        if durum and (c.durum or "") != durum:
-            continue
-        if not durum and (c.durum or "").casefold() in {"arsiv", "archived"}:
-            continue
-        
-        all_services = [sale_dict(s) for s in (c.service_sales or [])]
-        
-        # Lokasyonlar ve Altlarındaki Finans Ürünlerini Grupluyoruz
-        locations = []
-        for addr in (c.addresses or []):
-            loc_services = [s for s in all_services if s.get("address_id") == addr.id]
-            locations.append({
-                "id": addr.id,
-                "label": addr.label or f"Lokasyon #{addr.id}",
-                "city": addr.il,
-                "district": addr.ilce,
-                "address_text": addr.otel_adres,
-                "adres_kodu": addr.adres_kodu,
-                "services": loc_services  # Ürün kataloğundan çekilen/atanan hizmetler
-            })
-
-        rows.append(
-            {
-                "id": c.id,
-                "otel_adi": c.otel_adi,
-                "firma_unvan": c.firma_unvan,
-                "musteri_no": c.musteri_no,
-                "irtibat_yetkili_telefon": c.irtibat_yetkili_telefon,
-                "irtibat_yetkili_email": c.irtibat_yetkili_email,
-                "durum": c.durum,
-                "is_ready": is_ready_status(c.durum),
-                "locations": locations,
-            }
-        )
+    rows = _build_customer_service_tree(db, q=q, durum=durum)
 
     return templates.TemplateResponse(
         request,
@@ -264,32 +335,47 @@ def customers_list(
             "customers": rows,
             "q": q or "",
             "total_count": len(rows),
-            "title": "Müşteriler",
+            "title": "Müşteri & Servisler",
         },
     )
 
 @router.get("/servisler", response_class=HTMLResponse)
 def servisler_list(
     request: Request,
+    q: str | None = None,
     type: str | None = None,
     urgent: int = 0,
     db: Session = Depends(get_db),
 ):
-    names = _customer_name_map(db)
-    codes = _customer_code_map(db)
-    rows = _enrich_rows(_all_sales(db), names, codes)
-    if type:
-        rows = [r for r in rows if r["service_type"] == type]
-    if urgent:
-        rows = [r for r in rows if r["days_left"] is not None and r["days_left"] < 60]
+    rows = _build_customer_service_tree(db, q=q)
+    if type or urgent:
+        for cust in rows:
+            for loc in cust["locations"]:
+                filtered = loc["services"]
+                if type:
+                    filtered = [s for s in filtered if s.get("service_type") == type]
+                if urgent:
+                    filtered = [
+                        s for s in filtered if s.get("days_left") is not None and s["days_left"] < 60
+                    ]
+                loc["services"] = filtered
+            unassigned = cust["unassigned_services"]
+            if type:
+                unassigned = [s for s in unassigned if s.get("service_type") == type]
+            if urgent:
+                unassigned = [
+                    s for s in unassigned if s.get("days_left") is not None and s["days_left"] < 60
+                ]
+            cust["unassigned_services"] = unassigned
+
     return templates.TemplateResponse(
         request,
-        "services/list.html",
+        "customers/list.html",
         {
-            "rows": rows,
-            "type": type or "",
-            "urgent": urgent,
-            "title": "Servisler",
+            "customers": rows,
+            "q": q or "",
+            "total_count": len(rows),
+            "title": "Müşteri & Servisler",
         },
     )
 
@@ -303,20 +389,11 @@ def servis_new_form(
     from data.models.service_sale import COMMITMENT_OPTIONS, SERVICE_STATUSES
     from system.services.finance_service import FinanceService
 
-    print("HIT /servisler/new", customer_id, location_id, flush=True)
-
     svc_sales = ServiceSaleService(db)
     try:
         fin = FinanceService(db)
         products = fin.list_products() or []
         raw_prices = fin.get_catalog_prices() or {}
-        print("FINANCE PRODUCTS:", len(products), products, flush=True)
-        print("FINANCE RAW PRICES:", raw_prices, flush=True)
-        print("RAW_PRICES KEYS:", list(raw_prices.keys()), flush=True)
-        print("IP / KABIN KEYS:", {
-            k: v for k, v in raw_prices.items()
-            if "ip" in str(k).lower() or "kabin" in str(k).lower() or "/32" in str(k).lower()
-        }, flush=True)
         saved_prices = {
             str(k): (float(v) if v is not None else None)
             for k, v in raw_prices.items()
@@ -331,9 +408,8 @@ def servis_new_form(
                 }
                 for code, price in saved_prices.items()
             ]
-    except Exception as exc:
+    except Exception:
         db.rollback()
-        print("CATALOG ERR:", repr(exc), flush=True)
         products = []
         saved_prices = {}
 
@@ -341,6 +417,12 @@ def servis_new_form(
     customers = CustomerService(db).list_customers()
     effective_customer_id = customer_id or (customers[0].id if customers else None)
     locations = _load_customer_locations(db, svc_sales, effective_customer_id)
+    effective_location_id = location_id
+    if effective_location_id is None and locations:
+        first_loc = locations[0]
+        effective_location_id = (
+            first_loc.get("id") if isinstance(first_loc, dict) else getattr(first_loc, "id", None)
+        )
 
     return templates.TemplateResponse(
         request,
@@ -354,7 +436,7 @@ def servis_new_form(
             "statuses": SERVICE_STATUSES,
             "commitments": COMMITMENT_OPTIONS,
             "selected_customer_id": effective_customer_id,
-            "selected_location_id": location_id,
+            "selected_location_id": effective_location_id,
             "today": date.today().isoformat(),
             "error": None,
             "title": "Yeni Servis",
@@ -362,6 +444,7 @@ def servis_new_form(
     )
 
 
+    
 @router.get("/favicon.ico", include_in_schema=False)
 def favicon():
     return Response(status_code=204)
@@ -376,7 +459,11 @@ def servis_create(
     lokasyon_il: str = Form(""),
     lokasyon_ilce: str = Form(""),
     lokasyon_adres: str = Form(""),
+    l1_servis_adi: str = Form(""),
     service_type: str = Form("internet"),
+    billing_frequency: str = Form(""),
+    a_ucu: str = Form(""),
+    servis_gosterim_adi: str = Form(""),
     taahhut_suresi: str = Form("taahhutsuz"),
     internet_hiz: str = Form(""),
     product_name: str = Form(""),
@@ -390,7 +477,11 @@ def servis_create(
     db: Session = Depends(get_db),
 ):
     from data.models.service_sale import COMMITMENT_OPTIONS, SERVICE_STATUSES
+    from system.domain.service_hierarchy import normalize_service_type
     from system.services.finance_service import FinanceService
+
+    raw_type_source = (service_type or l1_servis_adi or "internet").strip()
+    resolved_service_type = normalize_service_type(raw_type_source)
 
     try:
         clean_price = (
@@ -399,7 +490,7 @@ def servis_create(
             else float(str(unit_price).replace(",", "."))
         )
         clean_qty = float(quantity or 1)
-        resolved_name = (product_name or internet_hiz or "").strip()
+        resolved_name = (servis_gosterim_adi or product_name or internet_hiz or l1_servis_adi or "").strip()
 
         payload = {
             "product_id": int(product_id) if product_id.isdigit() else None,
@@ -408,7 +499,11 @@ def servis_create(
             "lokasyon_il": lokasyon_il,
             "lokasyon_ilce": lokasyon_ilce,
             "lokasyon_adres": lokasyon_adres,
-            "service_type": service_type,
+            "l1_servis_adi": l1_servis_adi.strip() or None,
+            "service_type": resolved_service_type,
+            "billing_frequency": billing_frequency.strip() or None,
+            "a_ucu": a_ucu.strip() or None,
+            "servis_gosterim_adi": servis_gosterim_adi.strip() or None,
             "taahhut_suresi": taahhut_suresi,
             "paket_adi": resolved_name or None,
             "internet_hiz": (internet_hiz or resolved_name) or None,
@@ -455,7 +550,6 @@ def servis_create(
             },
             status_code=400,
         )
-    
 
 @router.post("/customers/{customer_id}/archive")
 def customer_archive(customer_id: int, db: Session = Depends(get_db)):
@@ -496,29 +590,49 @@ def _load_customer_locations(
             locs = []
     return locs
 
+from starlette.datastructures import UploadFile as StarletteUploadFile
+
+
 @router.post("/customers/new")
-async def customer_create_submit(request: Request, db: Session = Depends(get_db)):
+async def customer_create_submit(
+    request: Request,
+    db: Session = Depends(get_db),
+):
     raw = await request.form()
-    form = {k: (v.strip() if isinstance(v, str) else v) for k, v in raw.items()}
+    form: dict[str, str] = {}
+    uploaded_files: dict[str, dict] = {}
+    doc_keys = {"vergi_levhasi", "ticaret_sicil", "imza_beyannamesi"}
+
+    for key, val in raw.items():
+        if key in doc_keys:
+            if isinstance(val, StarletteUploadFile) and val.filename:
+                content = await val.read()
+                if content:
+                    uploaded_files[key] = {
+                        "filename": val.filename,
+                        "content": content,
+                        "content_type": val.content_type,
+                    }
+        elif isinstance(val, str):
+            form[key] = val.strip()
+
     try:
-        addresses = []
-        if form.get("addr_il") or form.get("addr_otel_adres") or form.get("addr_label"):
-            addresses.append(
-                {
-                    "label": form.get("addr_label") or "Ana Adres",
-                    "otel_adres": form.get("addr_otel_adres") or None,
-                    "il": form.get("addr_il") or None,
-                    "ilce": form.get("addr_ilce") or None,
-                    "mahalle": form.get("addr_mahalle") or None,
-                    "sokak_cadde": form.get("addr_sokak_cadde") or None,
-                    "dis_kapi_no": form.get("addr_dis_kapi_no") or None,
-                    "ic_kapi_no": form.get("addr_ic_kapi_no") or None,
-                    "adres_kodu": form.get("addr_adres_kodu") or None,
-                    "posta_kodu": form.get("addr_posta_kodu") or None,
-                    "is_primary": True,
-                }
-            )
-        c = CustomerService(db).create(form, addresses=addresses or None)
+        addresses = [
+            {
+                "label": form.get("addr_label") or "Ana Adres",
+                "otel_adres": form.get("otel_adres") or None,
+                "il": form.get("il") or None,
+                "ilce": form.get("ilce") or None,
+                "mahalle": form.get("addr_mahalle") or None,
+                "sokak_cadde": form.get("addr_sokak_cadde") or None,
+                "dis_kapi_no": form.get("addr_dis_kapi_no") or None,
+                "ic_kapi_no": form.get("addr_ic_kapi_no") or None,
+                "adres_kodu": form.get("addr_adres_kodu") or None,
+                "posta_kodu": form.get("addr_posta_kodu") or None,
+                "is_primary": True,
+            }
+        ]
+        c = CustomerService(db).create(form, addresses=addresses, documents=uploaded_files)
         return RedirectResponse(f"/customers/{c.id}", status_code=303)
     except ValueError as exc:
         return templates.TemplateResponse(
@@ -528,10 +642,11 @@ async def customer_create_submit(request: Request, db: Session = Depends(get_db)
                 "title": "Yeni Müşteri",
                 "error": str(exc),
                 "musteri_tipleri": MUSTERI_TIPLERI,
+                "required_docs": REQUIRED_CUSTOMER_DOCS,
+                "form_data": form,
             },
             status_code=400,
         )
-
 
 @router.get("/customers/{customer_id}", response_class=HTMLResponse)
 def customer_detail(request: Request, customer_id: int, db: Session = Depends(get_db)):
@@ -806,30 +921,155 @@ def radius_attach(
         )
 
 
-@router.get("/services/{service_id}/radius", response_class=HTMLResponse)
-def service_radius_form(request: Request, service_id: int, db: Session = Depends(get_db)):
-    from system.services.radius_service import RadiusService
+@router.get("/services/{service_id}", response_class=HTMLResponse)
+def service_detail(request: Request, service_id: int, db: Session = Depends(get_db)):
+    from data.models.service_sale import COMMITMENT_OPTIONS, SERVICE_STATUSES
 
-    sale = ServiceSaleService(db).get(service_id)
+    svc_sales = ServiceSaleService(db)
+    sale = svc_sales.get(service_id)
     if not sale:
         return HTMLResponse("Hizmet bulunamadı", status_code=404)
-    try:
-        users = RadiusService(db).search(limit=200, unassigned_only=True)
-    except Exception:
-        users = []
+
+    customer = CustomerService(db).get(sale.customer_id)
+    locations = svc_sales.list_locations_for_customer(sale.customer_id)
+    pops = PopRepository(db).list(only_active=True)
+
+    row = sale_dict(sale)
+    row["customer_name"] = customer.otel_adi if customer else f"#{sale.customer_id}"
+    row["musteri_no"] = (
+        (customer.musteri_no or f"MST{customer.id:03d}")
+        if customer
+        else f"MST{sale.customer_id:03d}"
+    )
+
     return templates.TemplateResponse(
         request,
-        "services/radius.html",
+        "services/detail.html",
         {
             "sale": sale,
-            "users": users,
-            "pops": PopRepository(db).list(only_active=True),
-            "title": f"RADIUS · Hizmet #{service_id}",
+            "row": row,
+            "customer": customer,
+            "locations": locations,
+            "pops": pops,
+            "statuses": SERVICE_STATUSES,
+            "commitments": COMMITMENT_OPTIONS,
+            "saved": request.query_params.get("saved") == "1",
             "error": None,
+            "title": f"Servis Detayı · #{service_id}",
         },
     )
 
 
+@router.post("/services/{service_id}")
+def service_update(
+    request: Request,
+    service_id: int,
+    location_id: str = Form(""),
+    service_type: str = Form(""),
+    status: str = Form(""),
+    servis_gosterim_adi: str = Form(""),
+    paket_adi: str = Form(""),
+    internet_hiz: str = Form(""),
+    billing_frequency: str = Form(""),
+    taahhut_suresi: str = Form(""),
+    fiyat: str = Form(""),
+    para_birimi: str = Form("TL"),
+    sozlesme_no: str = Form(""),
+    sozlesme_baslangic_tarihi: str = Form(""),
+    sozlesme_bitis_tarihi: str = Form(""),
+    a_ucu: str = Form(""),
+    acc_mnger: str = Form(""),
+    sales_channel: str = Form(""),
+    provider_code: str = Form(""),
+    equipment_ownership: str = Form(""),
+    pop_id: str = Form(""),
+    switch_name: str = Form(""),
+    vlan_id: str = Form(""),
+    port_id: str = Form(""),
+    assigned_ip: str = Form(""),
+    radius_username: str = Form(""),
+    hat_no: str = Form(""),
+    notes: str = Form(""),
+    status_note: str = Form(""),
+    db: Session = Depends(get_db),
+):
+    from data.models.service_sale import COMMITMENT_OPTIONS, SERVICE_STATUSES
+
+    svc_sales = ServiceSaleService(db)
+    sale = svc_sales.get(service_id)
+    if not sale:
+        return HTMLResponse("Hizmet bulunamadı", status_code=404)
+
+    clean_price = None
+    if fiyat.strip():
+        raw_p = fiyat.strip()
+        clean_price = (
+            raw_p.replace(".", "").replace(",", ".")
+            if "," in raw_p
+            else raw_p.replace(",", ".")
+        )
+
+    payload = {
+        "location_id": int(location_id) if location_id.isdigit() else None,
+        "service_type": service_type.strip() or sale.service_type,
+        "status": status.strip() or sale.status,
+        "servis_gosterim_adi": servis_gosterim_adi.strip() or None,
+        "paket_adi": paket_adi.strip() or None,
+        "internet_hiz": internet_hiz.strip() or None,
+        "billing_frequency": billing_frequency.strip() or None,
+        "taahhut_suresi": taahhut_suresi.strip() or None,
+        "fiyat": clean_price,
+        "para_birimi": (para_birimi or "TL").strip(),
+        "sozlesme_no": sozlesme_no.strip() or None,
+        "sozlesme_baslangic_tarihi": sozlesme_baslangic_tarihi.strip() or None,
+        "sozlesme_bitis_tarihi": sozlesme_bitis_tarihi.strip() or None,
+        "a_ucu": a_ucu.strip() or None,
+        "acc_mnger": acc_mnger.strip() or None,
+        "sales_channel": sales_channel.strip() or None,
+        "provider_code": provider_code.strip() or None,
+        "equipment_ownership": equipment_ownership.strip() or None,
+        "pop_id": int(pop_id) if pop_id.isdigit() else None,
+        "switch_name": switch_name.strip() or None,
+        "vlan_id": vlan_id.strip() or None,
+        "port_id": port_id.strip() or None,
+        "assigned_ip": assigned_ip.strip() or None,
+        "radius_username": radius_username.strip() or None,
+        "hat_no": hat_no.strip() or None,
+        "notes": notes.strip() or None,
+        "status_note": status_note.strip() or None,
+    }
+
+    try:
+        svc_sales.update_service(service_id, payload)
+        return RedirectResponse(f"/services/{service_id}?saved=1", status_code=303)
+    except ValueError as exc:
+        db.rollback()
+        customer = CustomerService(db).get(sale.customer_id)
+        row = sale_dict(sale)
+        row["customer_name"] = customer.otel_adi if customer else f"#{sale.customer_id}"
+        row["musteri_no"] = (
+            (customer.musteri_no or f"MST{customer.id:03d}")
+            if customer
+            else f"MST{sale.customer_id:03d}"
+        )
+        return templates.TemplateResponse(
+            request,
+            "services/detail.html",
+            {
+                "sale": sale,
+                "row": row,
+                "customer": customer,
+                "locations": svc_sales.list_locations_for_customer(sale.customer_id),
+                "pops": PopRepository(db).list(only_active=True),
+                "statuses": SERVICE_STATUSES,
+                "commitments": COMMITMENT_OPTIONS,
+                "saved": False,
+                "error": str(exc),
+                "title": f"Servis Detayı · #{service_id}",
+            },
+            status_code=400,
+        )
+    
 @router.post("/services/{service_id}/radius")
 def service_radius_save(
     request: Request,

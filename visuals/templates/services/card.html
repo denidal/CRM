@@ -1,26 +1,54 @@
 <article class="service-card">
+  {% set cur_status = s.durum or s.status or s.contract_durum or '—' %} {% set display_title = s.servis_gosterim_adi or
+  s.paket_adi or s.internet_hiz or ('Servis #' ~ s.id) %}
+
   <div style="display: flex; justify-content: space-between; gap: 0.5rem; align-items: flex-start">
-    <h3>{{ s.service_type|capitalize if s.service_type else 'Hizmet' }}</h3>
-    <span class="badge {% if s.status == 'active' %}ok{% else %}muted{% endif %}">{{ s.status }}</span>
+    <h3>{{ display_title }}</h3>
+    <span class="badge {% if cur_status in ['onaylandı', 'active', 'aktif'] %}ok{% else %}muted{% endif %}">
+      {{ cur_status }}
+    </span>
   </div>
-  <div>
-    {{ s.internet_hiz or s.paket_adi or '—' }} {% if s.fiyat is defined and s.fiyat %} · {{ s.fiyat }} {{ s.para_birimi
-    or 'TL' }} {% elif s.money is defined %} · {{ s.money }}{% endif %}
+
+  <div style="margin-top: 0.25rem; font-weight: 600">
+    {{ s.l1_servis_adi or (s.service_type|capitalize if s.service_type else 'Hizmet') }} {% if s.internet_hiz %} · {{
+    s.internet_hiz }}{% endif %} {% if s.unit_price is defined and s.unit_price is not none %} · {{ s.unit_price }}{% if
+    s.quantity and (s.quantity|int) > 1 %} x {{ s.quantity }}{% endif %} {{ s.para_birimi or 'TL' }} {% elif s.fiyat is
+    defined and s.fiyat is not none %} · {{ s.fiyat }} {{ s.para_birimi or 'TL' }} {% elif s.money is defined %} · {{
+    s.money }} {% endif %}
   </div>
-  {% if s.remaining_label is defined %}
+
+  {% if s.billing_frequency or s.taahhut_suresi %}
+  <div class="muted" style="margin-top: 0.2rem; font-size: 0.8rem">
+    {% if s.billing_frequency %}{{ s.billing_frequency }}{% endif %} {% if s.taahhut_suresi %}{% if s.billing_frequency
+    %} · {% endif %}{{ s.taahhut_suresi }}{% endif %}
+  </div>
+  {% endif %} {% if s.remaining_label is defined %}
   <div style="margin-top: 0.45rem"><span class="badge {{ s.remaining_tone }}">{{ s.remaining_label }}</span></div>
   {% endif %}
+
   <div class="service-meta muted" style="margin-top: 0.45rem; font-size: 0.82rem">
-    {% if s.pop_kodu %}
-    <div>POP: {{ s.pop_kodu }}{% if s.pop_adi %} — {{ s.pop_adi }}{% endif %}</div>
+    {% if s.a_ucu %}
+    <div>A Ucu: {{ s.a_ucu }}</div>
+    {% endif %} {% if s.b_ucu %}
+    <div>B Ucu: {{ s.b_ucu }}</div>
+    {% endif %} {% if s.provider_code or s.sales_channel %}
+    <div>
+      {% if s.provider_code %}Sağlayıcı: {{ s.provider_code }}{% endif %} {% if s.sales_channel %}{% if s.provider_code
+      %} · {% endif %}AccMnger: {{ s.sales_channel }}{% endif %}
+    </div>
+    {% endif %} {% if s.pop_kodu or s.pop_adi or s.pop_id %}
+    <div>POP: {{ s.pop_kodu or s.pop_id }}{% if s.pop_adi %} — {{ s.pop_adi }}{% endif %}</div>
+    {% endif %} {% if s.p2p_circuit_type or s.p2p_circuit_info %}
+    <div>P2P: {{ [s.p2p_circuit_type, s.p2p_circuit_info] | select | join(' · ') }}</div>
     {% endif %} {% if s.radius_username %}
     <div>RADIUS: {{ s.radius_username }}</div>
     {% endif %} {% if s.hat_no %}
     <div>Hat: {{ s.hat_no }}</div>
-    {% endif %} {% if s.sozlesme_bitis_tarihi %}
-    <div>Bitiş: {{ s.sozlesme_bitis_tarihi }}</div>
+    {% endif %} {% if s.end_date or s.sozlesme_bitis_tarihi %}
+    <div>Bitiş: {{ s.end_date or s.sozlesme_bitis_tarihi }}</div>
     {% endif %}
   </div>
+
   <div class="toolbar" style="margin-top: 0.65rem; margin-bottom: 0">
     <a class="btn ghost sm" href="/services/{{ s.id }}/radius">RADIUS</a>
     <a class="btn ghost sm" href="/servisler">Servisler</a>

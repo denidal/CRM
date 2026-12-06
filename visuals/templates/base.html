@@ -14,14 +14,13 @@
           <span class="brand-title">CRM</span>
         </a>
         <nav class="nav">
-          <a class="nav-link {% if path.startswith('/customers') %}active{% endif %}" href="/customers">Müşteriler</a>
           <a
-            class="nav-link {% if path.startswith('/servisler') or path.startswith('/contracts') %}active{% endif %}"
-            href="/servisler"
-            >Servisler</a
+            class="nav-link {% if path.startswith('/customers') or path.startswith('/servisler') or path.startswith('/contracts') %}active{% endif %}"
+            href="/customers"
+            >Müşteri &amp; Servisler</a
           >
           <a class="nav-link {% if path.startswith('/catalog') %}active{% endif %}" href="/catalog"
-            >Ürün & Fiyat Kataloğu</a
+            >Ürün &amp; Fiyat Kataloğu</a
           >
           <a class="nav-link {% if path.startswith('/btk') or path.startswith('/iss') %}active{% endif %}" href="/btk"
             >BTK</a

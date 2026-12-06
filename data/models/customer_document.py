@@ -1,0 +1,40 @@
+"""CustomerDocument — uploaded company documents for Faz 0 domestic customers."""
+
+from __future__ import annotations
+
+from datetime import datetime
+from typing import TYPE_CHECKING, Optional
+
+from sqlalchemy import DateTime, ForeignKey, Integer, String, func
+from sqlalchemy.orm import Mapped, mapped_column, relationship
+
+from data.config.db import Base
+
+if TYPE_CHECKING:
+    from data.models.customer import Customer
+
+
+REQUIRED_CUSTOMER_DOCS: list[tuple[str, str]] = [
+    ("vergi_levhasi", "Vergi Levhası"),
+    ("ticaret_sicil", "Ticari Sicil Gazetesi"),
+    ("imza_beyannamesi", "İmza Beyannamesi"),
+]
+
+
+class CustomerDocument(Base):
+    __tablename__ = "customer_documents"
+
+    id: Mapped[int] = mapped_column(Integer, primary_key=True, autoincrement=True)
+    customer_id: Mapped[int] = mapped_column(
+        Integer, ForeignKey("customers.id", ondelete="CASCADE"), nullable=False, index=True
+    )
+    doc_type: Mapped[str] = mapped_column(String(50), nullable=False, index=True)
+    original_filename: Mapped[str] = mapped_column(String(255), nullable=False)
+    stored_path: Mapped[str] = mapped_column(String(500), nullable=False)
+    content_type: Mapped[Optional[str]] = mapped_column(String(120), nullable=True)
+    file_size: Mapped[Optional[int]] = mapped_column(Integer, nullable=True)
+    uploaded_at: Mapped[Optional[datetime]] = mapped_column(
+        DateTime, server_default=func.now(), nullable=True
+    )
+
+    customer: Mapped["Customer"] = relationship("Customer", back_populates="documents")

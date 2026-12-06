@@ -1,7 +1,7 @@
 {% extends "base.html" %} {% block content %}
 <div class="page-head">
   <div>
-    <h1>Müşteriler</h1>
+    <h1>Müşteri &amp; Servisler</h1>
     <div class="page-meta">Toplam {{ total_count }} müşteri</div>
   </div>
   <div class="toolbar" style="margin: 0">
@@ -16,63 +16,253 @@
 </form>
 
 <section class="panel" style="padding: 0; overflow: hidden">
-  <table class="table">
-    <thead>
-      <tr>
-        <th>Müşteri</th>
-        <th>Müşteri Kodu</th>
-        <th>İletişim</th>
-        <th>Durum</th>
-        <th style="text-align: right">İşlemler</th>
-      </tr>
-    </thead>
-    <tbody>
-      {% for c in customers %}
-      <tr>
-        <td>
-          <a href="/customers/{{ c.id }}"><strong>{{ c.otel_adi }}</strong></a>
-          {% if c.firma_unvan %}
-          <div class="muted">{{ c.firma_unvan }}</div>
-          {% endif %}
-        </td>
-        <td>
+  <div class="tree-list">
+    {% for c in customers %} {% set c_locs = c.locations if c.locations is defined and c.locations else (c.addresses if
+    c.addresses is defined and c.addresses else []) %} {% set c_all_services = c.services if c.services is defined and
+    c.services else (c.service_sales if c.service_sales is defined and c.service_sales else []) %} {% set c_panel_id =
+    "cust-panel-" ~ c.id %}
+
+    <div class="tree-customer-group" id="customer-group-{{ c.id }}">
+      <!-- Tek satır Müşteri başlığı -->
+      <div class="tree-row customer-row">
+        <div class="tree-left">
+          <button
+            type="button"
+            class="tree-toggle"
+            aria-expanded="false"
+            aria-controls="{{ c_panel_id }}"
+            onclick="toggleNode('{{ c_panel_id }}', this)"
+            title="Lokasyonları aç/kapat">
+            +
+          </button>
+
+          <a class="tree-title" href="/customers/{{ c.id }}">
+            <strong>{{ c.otel_adi }}</strong>
+          </a>
+
           {% if c.musteri_no %}
           <span class="badge blue">{{ c.musteri_no }}</span>
           {% else %}
           <span class="muted">#{{ c.id }}</span>
+          {% endif %} {% if c.firma_unvan %}
+          <span class="muted tree-sub">· {{ c.firma_unvan }}</span>
           {% endif %}
-        </td>
-        <td>
-          <div>{{ c.irtibat_yetkili_telefon or '—' }}</div>
-          <div class="muted">{{ c.irtibat_yetkili_email or '' }}</div>
-        </td>
-        <td>
-          {% if c.is_ready %}
-          <span class="badge ok">Hazır</span>
-          {% elif c.durum %}
-          <span class="badge warn">{{ c.durum }}</span>
-          {% else %}
-          <span class="muted">—</span>
-          {% endif %}
-        </td>
-        <td style="text-align: right">
-          <div class="actions" style="justify-content: flex-end">
-            <a class="btn ghost sm" href="/customers/{{ c.id }}">Kart</a>
-            <a class="btn ghost sm green" href="/servisler/new?customer_id={{ c.id }}">+ Servis</a>
-            <button type="button" class="btn ghost sm" onclick="openLocationModal({{ c.id }}, '{{ c.otel_adi | e }}')">
-              Lokasyon Ekle
-            </button>
+        </div>
+
+        <div class="actions tree-actions">
+          <a class="btn ghost sm" href="/customers/{{ c.id }}">Kart</a>
+          <button type="button" class="btn ghost sm" onclick="openLocationModal({{ c.id }}, '{{ c.otel_adi | e }}')">
+            Yeni Lokasyon
+          </button>
+          <a class="btn ghost sm green" href="/servisler/new?customer_id={{ c.id }}">Yeni Servis</a>
+        </div>
+      </div>
+
+      {% set c_unassigned = c.unassigned_services if c.unassigned_services is defined else [] %}
+      <div class="tree-children" id="{{ c_panel_id }}" style="display: none">
+        {% if c_locs %} {% for loc in c_locs %} {% set loc_id = loc.id if loc.id is defined else loop.index %} {% set
+        loc_label = loc.label if loc.label is defined and loc.label else ('Lokasyon #' ~ loc_id) %} {% set loc_code =
+        loc.lokasyon_kodu if loc.lokasyon_kodu is defined and loc.lokasyon_kodu else (loc.adres_kodu if loc.adres_kodu
+        is defined else '') %} {% set loc_region = [loc.ilce, loc.il] | select | join(', ') if (loc.ilce is defined or
+        loc.il is defined) else '' %} {% set loc_services = loc.services if loc.services is defined and loc.services
+        else [] %} {% set l_panel_id = "loc-panel-" ~ c.id ~ "-" ~ loc_id %}
+
+        <div class="tree-location-group">
+          <div class="tree-row location-row">
+            <div class="tree-left">
+              <button
+                type="button"
+                class="tree-toggle sm"
+                aria-expanded="false"
+                aria-controls="{{ l_panel_id }}"
+                onclick="toggleNode('{{ l_panel_id }}', this)"
+                title="Servisleri aç/kapat">
+                +
+              </button>
+
+              <span class="tree-title"><strong>{{ loc_label }}</strong></span>
+
+              {% if loc_code %}
+              <span class="badge blue">{{ loc_code }}</span>
+              {% endif %} {% if loc_region %}
+              <span class="muted tree-sub">({{ loc_region }})</span>
+              {% endif %}
+            </div>
+
+            <div class="actions tree-actions">
+              <a class="btn ghost sm green" href="/servisler/new?customer_id={{ c.id }}&amp;location_id={{ loc_id }}">
+                Yeni Servis
+              </a>
+            </div>
           </div>
-        </td>
-      </tr>
-      {% else %}
-      <tr>
-        <td colspan="5" class="muted">Müşteri bulunamadı.</td>
-      </tr>
-      {% endfor %}
-    </tbody>
-  </table>
+
+          <!-- Lokasyon altındaki Servisler (varsayılan gizli) -->
+          <div class="tree-children nested" id="{{ l_panel_id }}" style="display: none">
+            {% if loc_services %} {% for srv in loc_services %}
+            <div class="tree-row service-row">
+              <div class="tree-left">
+                <span class="service-dot">•</span>
+                <span class="tree-title"
+                  >{{ srv.servis_gosterim_adi or srv.paket_adi or srv.product_name or srv.internet_hiz or ('Servis #' ~
+                  srv.id) }}</span
+                >
+                {% if srv.service_type %}
+                <span class="badge muted">{{ srv.service_type }}</span>
+                {% endif %} {% if srv.durum or srv.status %}
+                <span class="badge blue">{{ srv.durum or srv.status }}</span>
+                {% endif %}
+              </div>
+              <div class="actions tree-actions">
+                <a class="btn ghost sm" href="/services/{{ srv.id }}">Detayları Gör</a>
+              </div>
+            </div>
+            {% endfor %} {% else %}
+            <div class="tree-empty muted">Bu lokasyona bağlı servis bulunmuyor.</div>
+            {% endif %}
+          </div>
+        </div>
+        {% endfor %} {% if c_unassigned %}
+        <div class="tree-location-group">
+          <div class="tree-row location-row">
+            <div class="tree-left">
+              <span class="tree-title"><strong>Lokasyonsuz Servisler</strong></span>
+              <span class="badge muted">{{ c_unassigned | length }}</span>
+            </div>
+          </div>
+          <div class="tree-children nested" style="display: block">
+            {% for srv in c_unassigned %}
+            <div class="tree-row service-row">
+              <div class="tree-left">
+                <span class="service-dot">•</span>
+                <span class="tree-title"
+                  >{{ srv.servis_gosterim_adi or srv.paket_adi or srv.product_name or srv.internet_hiz or ('Servis #' ~
+                  srv.id) }}</span
+                >
+                {% if srv.service_type %}
+                <span class="badge muted">{{ srv.service_type }}</span>
+                {% endif %} {% if srv.durum or srv.status %}
+                <span class="badge blue">{{ srv.durum or srv.status }}</span>
+                {% endif %}
+              </div>
+              <div class="actions tree-actions">
+                <a class="btn ghost sm" href="/services/{{ srv.id }}">Detayları Gör</a>
+              </div>
+            </div>
+            {% endfor %}
+          </div>
+        </div>
+        {% endif %} {% elif c_all_services %} {% for srv in c_all_services %}
+        <div class="tree-row service-row">
+          <div class="tree-left">
+            <span class="service-dot">•</span>
+            <span class="tree-title"
+              >{{ srv.servis_gosterim_adi or srv.paket_adi or srv.product_name or srv.internet_hiz or ('Servis #' ~
+              srv.id) }}</span
+            >
+            {% if srv.service_type %}
+            <span class="badge muted">{{ srv.service_type }}</span>
+            {% endif %} {% if srv.durum or srv.status %}
+            <span class="badge blue">{{ srv.durum or srv.status }}</span>
+            {% endif %}
+          </div>
+          <div class="actions tree-actions">
+            <a class="btn ghost sm" href="/services/{{ srv.id }}">Detayları Gör</a>
+          </div>
+        </div>
+        {% endfor %} {% else %}
+        <div class="tree-empty muted">Bu müşteriye ait lokasyon veya servis bulunmuyor.</div>
+        {% endif %}
+      </div>
+    </div>
+    {% else %}
+    <div class="tree-empty muted">Müşteri bulunamadı.</div>
+    {% endfor %}
+  </div>
 </section>
+
+<style>
+  .tree-list {
+    display: flex;
+    flex-direction: column;
+  }
+  .tree-customer-group + .tree-customer-group {
+    border-top: 1px solid rgba(128, 128, 128, 0.2);
+  }
+  .tree-row {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 12px;
+    padding: 10px 14px;
+    min-height: 44px;
+  }
+  .customer-row {
+    background: transparent;
+  }
+  .location-row {
+    padding-left: 38px;
+    background: rgba(128, 128, 128, 0.04);
+    border-top: 1px solid rgba(128, 128, 128, 0.12);
+  }
+  .service-row {
+    padding-left: 68px;
+    background: rgba(128, 128, 128, 0.02);
+    border-top: 1px dashed rgba(128, 128, 128, 0.14);
+    font-size: 0.925rem;
+  }
+  .tree-left {
+    display: flex;
+    align-items: center;
+    gap: 8px;
+    min-width: 0;
+    flex-wrap: nowrap;
+    overflow: hidden;
+  }
+  .tree-title {
+    white-space: nowrap;
+    overflow: hidden;
+    text-overflow: ellipsis;
+  }
+  .tree-sub {
+    white-space: nowrap;
+    overflow: hidden;
+    text-overflow: ellipsis;
+    font-size: 0.875rem;
+  }
+  .tree-toggle {
+    width: 24px;
+    height: 24px;
+    min-width: 24px;
+    border-radius: 6px;
+    border: 1px solid rgba(128, 128, 128, 0.35);
+    background: transparent;
+    color: inherit;
+    font-weight: 700;
+    line-height: 1;
+    cursor: pointer;
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+  }
+  .tree-toggle.sm {
+    width: 20px;
+    height: 20px;
+    min-width: 20px;
+    font-size: 0.85rem;
+  }
+  .tree-actions {
+    flex-shrink: 0;
+    justify-content: flex-end;
+  }
+  .service-dot {
+    opacity: 0.6;
+  }
+  .tree-empty {
+    padding: 10px 14px 10px 44px;
+    font-size: 0.875rem;
+    border-top: 1px solid rgba(128, 128, 128, 0.12);
+  }
+</style>
 
 <!-- Arka planda lokasyon ekleme penceresi -->
 <div
@@ -132,6 +322,15 @@
 </div>
 
 <script>
+  function toggleNode(panelId, btnEl) {
+    const panel = document.getElementById(panelId);
+    if (!panel) return;
+    const isHidden = panel.style.display === "none" || !panel.style.display;
+    panel.style.display = isHidden ? "block" : "none";
+    btnEl.textContent = isHidden ? "−" : "+";
+    btnEl.setAttribute("aria-expanded", isHidden ? "true" : "false");
+  }
+
   function openLocationModal(customerId, customerName) {
     document.getElementById("loc-customer-id").value = customerId;
     document.getElementById("loc-modal-title").textContent = `Lokasyon Ekle — ${customerName}`;
@@ -177,7 +376,10 @@
       fb.style.display = "block";
       fb.style.color = "#2e7d32";
       fb.textContent = `"${data.location.label}" kaydedildi (Tekil Lokasyon Kodu: ${data.location.lokasyon_kodu}).`;
-      setTimeout(() => closeLocationModal(), 900);
+      setTimeout(() => {
+        closeLocationModal();
+        window.location.reload();
+      }, 600);
     } catch (err) {
       fb.style.display = "block";
       fb.style.color = "#c62828";

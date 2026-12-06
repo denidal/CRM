@@ -96,22 +96,64 @@ class FinanceService:
             print(f"Error fetching catalog prices: {e}")
             return {}
 
-    def save_catalog_prices(self, form_data: dict):
-        """Saves or updates submitted catalog prices into the database."""
+    CATALOG_PREFIXES = (
+        "metro_",
+        "me_rs_",
+        "me_if_",
+        "wifi_",
+        "p2p_",
+        "mpls_",
+        "vpn_",
+        "ddos_",
+        "kabin_",
+        "ip_",
+        "kurulum_aktivasyon",
+        "fatura_alti_indirim",
+        "damga_vergisi",
+        "taahhut_iptal",
+        "donanim_satisi",
+    )
+
+    def save_catalog_prices(self, form_data: dict[str, Any]):
+        """Saves, updates, or removes submitted catalog prices into the database."""
         self.ensure_catalog_table()
-        for key, value in form_data.items():
-            if any(key.startswith(prefix) for prefix in ["metro_", "wifi_", "p2p_", "kabin_", "ip_"]):
-                if value != "" and value is not None:
-                    try:
-                        numeric_value = float(value)
-                        self.db.execute(
-                            text("""
-                                INSERT INTO catalog_prices (price_key, price_value, updated_at) 
-                                VALUES (:k, :v, CURRENT_TIMESTAMP)
-                                ON CONFLICT (price_key) DO UPDATE SET price_value = :v, updated_at = CURRENT_TIMESTAMP
-                            """),
-                            {"k": key, "v": numeric_value}
-                        )
-                    except (ValueError, TypeError):
-                        continue
+        submitted_keys: set[str] = set()
+
+        for raw_key, raw_val in form_data.items():
+            key = str(raw_key).strip()
+            if not key or not key.startswith(self.CATALOG_PREFIXES):
+                continue
+
+            if raw_val is None or str(raw_val).strip() == "":
+                continue
+
+            cleaned = str(raw_val).strip().replace(",", ".")
+            try:
+                numeric_value = Decimal(cleaned)
+            except Exception:
+                continue
+
+            submitted_keys.add(key)
+            self.db.execute(
+                text("""
+                    INSERT INTO catalog_prices (price_key, price_value, updated_at)
+                    VALUES (:k, :v, CURRENT_TIMESTAMP)
+                    ON CONFLICT (price_key) DO UPDATE
+                    SET price_value = EXCLUDED.price_value,
+                        updated_at = CURRENT_TIMESTAMP
+                """),
+                {"k": key, "v": numeric_value},
+            )
+
+        existing_rows = self.db.execute(text("SELECT price_key FROM catalog_prices")).mappings().all()
+        for row in existing_rows:
+            existing_key = row["price_key"]
+            if existing_key not in submitted_keys and not existing_key.startswith(
+                ("metro_", "wifi_", "p2p_", "kabin_", "ip_")
+            ):
+                self.db.execute(
+                    text("DELETE FROM catalog_prices WHERE price_key = :k"),
+                    {"k": existing_key},
+                )
+
         self.db.commit()

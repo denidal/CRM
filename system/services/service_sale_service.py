@@ -16,7 +16,10 @@ from data.models.service_sale import (
 from data.repositories.customer_repo import CustomerRepository
 from data.repositories.service_repo import ServiceSaleRepository
 from system.domain.service_hierarchy import (
+    L1_CATALOG_RULES,
     assert_service_under_customer,
+    format_service_display_name,
+    next_if_location_code,
     normalize_service_type,
 )
 
@@ -47,6 +50,17 @@ class ServiceSaleService:
                     "ADD COLUMN IF NOT EXISTS taahhut_suresi VARCHAR(30) DEFAULT 'taahhutsuz'"
                 )
             )
+            for col_sql in (
+                "ALTER TABLE service_sales ADD COLUMN IF NOT EXISTS a_ucu TEXT",
+                "ALTER TABLE service_sales ADD COLUMN IF NOT EXISTS billing_frequency VARCHAR(30) DEFAULT 'Aylık'",
+                "ALTER TABLE service_sales ADD COLUMN IF NOT EXISTS l1_servis_adi VARCHAR(120)",
+                "ALTER TABLE service_sales ADD COLUMN IF NOT EXISTS servis_gosterim_adi VARCHAR(200)",
+                "ALTER TABLE service_sales ADD COLUMN IF NOT EXISTS acc_mnger VARCHAR(120)",
+                "ALTER TABLE service_sales ADD COLUMN IF NOT EXISTS sales_channel VARCHAR(120)",
+                "ALTER TABLE service_sales ADD COLUMN IF NOT EXISTS provider_code VARCHAR(100)",
+                "ALTER TABLE service_sales ADD COLUMN IF NOT EXISTS equipment_ownership VARCHAR(100)",
+            ):
+                self.db.execute(text(col_sql))
             self.db.execute(
                 text(
                     "ALTER TABLE service_sales "
@@ -80,6 +94,40 @@ class ServiceSaleService:
             if loc and loc.customer_id == customer_id:
                 return loc
 
+            from data.models.customer import CustomerAddress
+
+            addr = self.db.get(CustomerAddress, location_id)
+            if addr and addr.customer_id == customer_id:
+                resolved_name = (lokasyon_adi or addr.label or f"Lokasyon #{addr.id}").strip()
+                existing_by_addr = self.db.execute(
+                    select(ServiceLocation).where(
+                        ServiceLocation.customer_id == customer_id,
+                        ServiceLocation.lokasyon_adi == resolved_name,
+                    )
+                ).scalar_one_or_none()
+                if existing_by_addr:
+                    return existing_by_addr
+
+                code = (
+                    getattr(addr, "lokasyon_kodu", None)
+                    or getattr(addr, "adres_kodu", None)
+                    or ""
+                ).strip()
+                if not code:
+                    code = self._generate_location_code(customer_id)
+                new_loc = ServiceLocation(
+                    customer_id=customer_id,
+                    address_id=addr.id,
+                    lokasyon_kodu=code,
+                    lokasyon_adi=resolved_name,
+                    il=(il or addr.il or "").strip() or None,
+                    ilce=(ilce or addr.ilce or "").strip() or None,
+                    acik_adres=(acik_adres or addr.otel_adres or "").strip() or None,
+                )
+                self.db.add(new_loc)
+                self.db.flush()
+                return new_loc
+
         clean_name = (lokasyon_adi or "").strip()
         if not clean_name:
             return None
@@ -94,7 +142,7 @@ class ServiceSaleService:
         if existing:
             return existing
 
-        code = self._generate_location_code()
+        code = self._generate_location_code(customer_id)
         loc = ServiceLocation(
             customer_id=customer_id,
             lokasyon_kodu=code,
@@ -107,17 +155,16 @@ class ServiceSaleService:
         self.db.flush()
         return loc
 
-    def _generate_location_code(self) -> str:
-        """Kısa formatta benzersiz lokasyon kodu üretir: LOC-0001, LOC-0002..."""
+    def _generate_location_code(self, customer_id: int | None = None) -> str:
+        """IFxxxxA1..IFxxxxZ9 formatında benzersiz lokasyon kodu üretir."""
+        cust_code = None
+        if customer_id:
+            cust = self.customers.get(customer_id, include_services=False)
+            cust_code = getattr(cust, "musteri_no", None) if cust else None
         existing_codes = set(
             self.db.execute(select(ServiceLocation.lokasyon_kodu)).scalars().all()
         )
-        seq = len(existing_codes) + 1
-        while True:
-            candidate = f"LOC-{seq:04d}"
-            if candidate not in existing_codes:
-                return candidate
-            seq += 1
+        return next_if_location_code(cust_code, existing_codes)
 
     def log_status_change(
         self,
@@ -149,7 +196,8 @@ class ServiceSaleService:
 
     def add_service(self, customer_id: int, payload: dict[str, Any]) -> ServiceSale:
         assert_service_under_customer(customer_id)
-        if not self.customers.get(customer_id, include_services=False):
+        customer = self.customers.get(customer_id, include_services=False)
+        if not customer:
             raise ValueError("Müşteri bulunamadı")
 
         # 1) Lokasyon (mevcut seçim veya yeni lokasyon -> unique lokasyon kodu)
@@ -164,8 +212,26 @@ class ServiceSaleService:
         if not loc and payload.get("require_location"):
             raise ValueError("Servis için lokasyon seçilmeli veya yeni lokasyon adı girilmelidir.")
 
-        raw_type = (payload.get("service_type") or "").strip().lower()
+        l1_name = (payload.get("l1_servis_adi") or "").strip()
+        raw_type = (payload.get("service_type") or l1_name or "").strip().lower()
         service_type = "p2p" if raw_type == "p2p" else normalize_service_type(raw_type)
+
+        rule = L1_CATALOG_RULES.get(l1_name, {})
+        default_billing = rule.get("billing") or ("Tek Seferlik" if service_type in {"one_time"} else "Aylık")
+        billing_frequency = (payload.get("billing_frequency") or default_billing).strip()
+
+        raw_selection = (payload.get("internet_hiz") or payload.get("paket_adi") or "").strip()
+        display_name = (
+            (payload.get("servis_gosterim_adi") or "").strip()
+            or (format_service_display_name(l1_name, raw_selection) if l1_name else (raw_selection or None))
+        )
+
+        a_ucu = (payload.get("a_ucu") or "").strip()
+        if not a_ucu:
+            if loc:
+                a_ucu = (loc.acik_adres or loc.lokasyon_adi or "").strip()
+            if not a_ucu:
+                a_ucu = (getattr(customer, "otel_adres", None) or "").strip()
 
         # 2) Statü doğrulama (8 yeni statü + geriye dönük uyumluluk)
         chosen_status = (
@@ -180,6 +246,10 @@ class ServiceSaleService:
         data: dict[str, Any] = {
             "customer_id": customer_id,
             "location_id": loc.id if loc else None,
+            "l1_servis_adi": l1_name or None,
+            "billing_frequency": billing_frequency,
+            "servis_gosterim_adi": display_name,
+            "a_ucu": a_ucu or None,
             "service_type": service_type,
             "status": chosen_status,
             "paket_adi": payload.get("paket_adi"),
@@ -235,6 +305,9 @@ class ServiceSaleService:
             "status",
             "location_id",
             "service_type",
+            "billing_frequency",
+            "servis_gosterim_adi",
+            "a_ucu",
             "paket_adi",
             "internet_hiz",
             "taahhut_suresi",
@@ -247,6 +320,14 @@ class ServiceSaleService:
             "sozlesme_bitis_tarihi",
             "orijinal_sozlesme_no",
             "contract_durum",
+            "acc_mnger",
+            "sales_channel",
+            "provider_code",
+            "equipment_ownership",
+            "switch_name",
+            "vlan_id",
+            "port_id",
+            "assigned_ip",
             "pop_id",
             "radius_username",
             "hat_no",

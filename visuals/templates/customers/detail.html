@@ -111,10 +111,10 @@
     <tbody>
       {% for s in services %}
       <tr>
-        <td>{{ s.product_name or s.hizmet_turu or ('Servis #' ~ s.id) }}</td>
-        <td><span class="badge blue">{{ s.durum or '—' }}</span></td>
+        <td>{{ s.paket_adi or s.product_name or s.hizmet_turu or ('Servis #' ~ s.id) }}</td>
+        <td><span class="badge blue">{{ s.durum or s.status or '—' }}</span></td>
         <td style="text-align: right">
-          <a class="btn ghost sm" href="/servisler">Servis Detayı</a>
+          <a class="btn ghost sm" href="/services/{{ s.id }}">Detayları Gör</a>
         </td>
       </tr>
       {% endfor %}
@@ -128,6 +128,33 @@
 <!-- MÜŞTERİ DOSYALARI -->
 <section class="panel">
   <div class="panel-head"><h2>Müşteri Dosyaları</h2></div>
+  {% if documents %}
+  <table class="table">
+    <thead>
+      <tr>
+        <th>Belge</th>
+        <th>Tür</th>
+        <th style="text-align: right">İşlem</th>
+      </tr>
+    </thead>
+    <tbody>
+      {% for doc in documents %}
+      <tr>
+        <td>
+          <strong>{{ (doc_labels or {}).get(doc.doc_type, doc.doc_type) }}</strong>
+          <div class="muted">{{ doc.original_filename }}</div>
+        </td>
+        <td><span class="badge muted">{{ doc.doc_type }}</span></td>
+        <td style="text-align: right">
+          <a class="btn ghost sm" href="/customers/{{ customer.id }}/documents/{{ doc.id }}" target="_blank"
+            >Görüntüle / İndir</a
+          >
+        </td>
+      </tr>
+      {% endfor %}
+    </tbody>
+  </table>
+  {% else %}
   <table class="table">
     <thead>
       <tr>
@@ -141,10 +168,11 @@
       <tr>
         <td>{{ f.name }}</td>
         <td><span class="badge muted">{{ f.type }}</span></td>
-        <td><span class="muted">Yükleme yakında</span></td>
+        <td><span class="muted">Yüklenmemiş</span></td>
       </tr>
       {% endfor %}
     </tbody>
   </table>
+  {% endif %}
 </section>
 {% endblock %}

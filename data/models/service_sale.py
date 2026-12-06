@@ -113,6 +113,10 @@ class ServiceSale(Base):
     assigned_ip: Mapped[Optional[str]] = mapped_column(String(50), nullable=True)
 
     # Commercial / contract snapshot
+    l1_servis_adi: Mapped[Optional[str]] = mapped_column(String(120), nullable=True)
+    billing_frequency: Mapped[Optional[str]] = mapped_column(String(30), nullable=True)
+    servis_gosterim_adi: Mapped[Optional[str]] = mapped_column(String(200), nullable=True)
+    a_ucu: Mapped[Optional[str]] = mapped_column(Text, nullable=True)
     paket_adi: Mapped[Optional[str]] = mapped_column(String(255), nullable=True)
     internet_hiz: Mapped[Optional[str]] = mapped_column(String(50), nullable=True)
     taahhut_suresi: Mapped[Optional[str]] = mapped_column(
@@ -151,6 +155,11 @@ class ServiceSale(Base):
     location: Mapped[Optional[ServiceLocation]] = relationship(
         "ServiceLocation", back_populates="services"
     )
+    # Account Manager & Provider / Equipment
+    acc_mnger: Mapped[Optional[str]] = mapped_column(String(120), nullable=True)
+    sales_channel: Mapped[Optional[str]] = mapped_column(String(120), nullable=True)
+    provider_code: Mapped[Optional[str]] = mapped_column(String(100), nullable=True)
+    equipment_ownership: Mapped[Optional[str]] = mapped_column(String(100), nullable=True)
     pop: Mapped[Optional[Pop]] = relationship("Pop", back_populates="service_sales")
     status_logs: Mapped[list[ServiceStatusLog]] = relationship(
         "ServiceStatusLog",
