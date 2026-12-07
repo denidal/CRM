@@ -3,6 +3,10 @@
 {% set title_text = row.servis_gosterim_adi or row.paket_adi or row.internet_hiz or row.l1_servis_adi or ('Servis #' ~ row.id) %}
 {% set cur_status = row.durum or row.status or row.contract_durum or '—' %}
 {% set manager_val = row.acc_mnger or row.sales_channel or (customer.yetkili_kisi if customer and customer.yetkili_kisi else '—') %}
+{% set est_install_val = row.tahmini_kurulum_tarihi or (sale.tahmini_kurulum_tarihi.isoformat() if sale and sale.tahmini_kurulum_tarihi else '') %}
+{% set svc_docs = documents if documents is defined and documents else (row.documents if row.documents is defined and row.documents else []) %}
+{% set svc_order_forms = order_forms if order_forms is defined and order_forms else (svc_docs | selectattr('doc_type', 'equalto', 'siparis_formu') | list) %}
+{% set svc_contracts = contracts if contracts is defined and contracts else (svc_docs | selectattr('doc_type', 'in', ['servis_sozlesmesi', 'sozlesme', 'msa']) | list) %}
 
 <div class="page-head">
   <div>
@@ -79,6 +83,9 @@
         <span class="srv-label">Bitiş Tarihi</span><span class="srv-val">{{ row.sozlesme_bitis_tarihi or '—' }}</span>
       </div>
       <div class="srv-item">
+        <span class="srv-label">Tahmini Kurulum Tarihi</span><span class="srv-val">{{ est_install_val or '—' }}</span>
+      </div>
+      <div class="srv-item">
         <span class="srv-label">Lokasyon</span><span class="srv-val">{{ row.lokasyon_adi or row.location_id or '—' }}</span>
       </div>
       <div class="srv-item srv-span-all">
@@ -130,10 +137,72 @@
       </div>
     </div>
   </section>
+
+  <!-- SİPARİŞ FORMLARI VE SERVİS SÖZLEŞMELERİ -->
+  <section class="panel srv-card" id="service-documents">
+    <div class="panel-head">
+      <h2>Sipariş Formları ve Servis Sözleşmeleri</h2>
+    </div>
+    {% if svc_docs %}
+    <table class="table">
+      <thead>
+        <tr>
+          <th>Belge Türü</th>
+          <th>Dosya Adı</th>
+          <th style="text-align: right">İşlem</th>
+        </tr>
+      </thead>
+      <tbody>
+        {% for d in svc_docs %}
+        {% set did = d.id if d.id is defined else d.get('id') %}
+        {% set dtype = d.doc_type if d.doc_type is defined else d.get('doc_type') %}
+        {% set fname = (d.original_filename if d.original_filename is defined else d.get('original_filename')) or (d.filename if d.filename is defined else d.get('filename')) or ('Belge #' ~ (did or '')) %}
+        {% set dlabel = 'Sipariş Formu' if dtype == 'siparis_formu' else ('Servis Sözleşmesi' if dtype in ['servis_sozlesmesi', 'sozlesme', 'msa'] else (dtype or 'Belge')) %}
+        <tr>
+          <td><span class="badge blue">{{ dlabel }}</span></td>
+          <td>{{ fname }}</td>
+          <td style="text-align: right">
+            {% if did %}
+            <a class="btn ghost sm" href="/documents/{{ did }}/file" target="_blank">Görüntüle / İndir</a>
+            {% else %}
+            <span class="muted">—</span>
+            {% endif %}
+          </td>
+        </tr>
+        {% endfor %}
+      </tbody>
+    </table>
+    {% else %}
+    <div class="grid-2">
+      <div>
+        <strong>Sipariş Formları:</strong>
+        {% if svc_order_forms %}
+          {% for of in svc_order_forms %}
+          {% set ofid = of.id if of.id is defined else of.get('id') %}
+          <div><a href="/documents/{{ ofid }}/file" target="_blank">{{ of.filename or of.original_filename or ('Sipariş Formu #' ~ ofid) }}</a></div>
+          {% endfor %}
+        {% else %}
+          <span class="muted">Yüklenmemiş</span>
+        {% endif %}
+      </div>
+      <div>
+        <strong>Servis Sözleşmeleri:</strong>
+        {% if svc_contracts %}
+          {% for c in svc_contracts %}
+          {% set cid = c.id if c.id is defined else c.get('id') %}
+          <div><a href="/documents/{{ cid }}/file" target="_blank">{{ c.filename or c.original_filename or ('Servis Sözleşmesi #' ~ cid) }}</a></div>
+          {% endfor %}
+        {% else %}
+          <span class="muted">Yüklenmemiş</span>
+        {% endif %}
+      </div>
+    </div>
+    {% endif %}
+  </section>
 </div>
 
 <!-- EDIT FORM -->
-<form id="detail-edit-form" method="post" action="/services/{{ row.id }}" style="display: none">
+<form id="detail-edit-form" method="post" action="/services/{{ row.id }}" enctype="multipart/form-data" style="display: none">
   <section class="panel srv-card">
     <div class="panel-head"><h2>Genel & Ticari Bilgileri Düzenle</h2></div>
     <div class="srv-form-grid">
@@ -223,6 +292,15 @@
         <input type="date" name="sozlesme_bitis_tarihi" value="{{ row.sozlesme_bitis_tarihi or '' }}" />
       </div>
 
+      <div class="field">
+        <label for="tahmini_kurulum_tarihi">Tahmini Kurulum Tarihi</label>
+        <input
+          type="date"
+          id="tahmini_kurulum_tarihi"
+          name="tahmini_kurulum_tarihi"
+          value="{{ est_install_val }}" />
+      </div>
+
       <div class="field srv-span-all">
         <label>A Ucu</label>
         <input type="text" name="a_ucu" value="{{ row.a_ucu or '' }}" />
@@ -302,6 +380,16 @@
       <div class="field">
         <label>Durum Değişiklik Notu</label>
         <input type="text" name="status_note" placeholder="Opsiyonel log notu" />
+      </div>
+
+      <div class="field">
+        <label>Sipariş Formu Yükle / Güncelle</label>
+        <input type="file" name="siparis_formu" accept=".pdf,.doc,.docx,.png,.jpg,.jpeg" />
+      </div>
+
+      <div class="field">
+        <label>Servis Sözleşmesi Yükle / Güncelle</label>
+        <input type="file" name="servis_sozlesmesi" accept=".pdf,.doc,.docx,.png,.jpg,.jpeg" />
       </div>
 
       <div class="field srv-span-all">

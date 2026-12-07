@@ -116,33 +116,71 @@ def is_ready_status(durum: str | None) -> bool:
     return durum.strip().casefold() in {"hazır", "hazir", "aktif", "ready"}
 
 
-def sale_dict(s) -> dict[str, Any]:
-    end = s.sozlesme_bitis_tarihi
-    start = s.sozlesme_baslangic_tarihi
+from typing import Any
+
+
+def sale_dict(s: Any) -> dict[str, Any]:
+    """Serialize a ServiceSale ORM instance (or mapping) for template rendering."""
+    if isinstance(s, dict):
+        is_rel = bool(s.get("is_related") if "is_related" in s else s.get("is_related_service", False))
+        return {
+            **s,
+            "is_related": is_rel,
+            "is_related_service": is_rel,
+            "related_service_id": s.get("related_service_id"),
+            "b_location_id": s.get("b_location_id"),
+            "b_ucu": s.get("b_ucu"),
+        }
+
+    is_rel = bool(getattr(s, "is_related_service", False) or getattr(s, "is_related", False))
     return {
-        "id": s.id,
-        "customer_id": s.customer_id,
-        "service_type": s.service_type,
-        "status": s.status,
-        "paket_adi": s.paket_adi,
-        "internet_hiz": s.internet_hiz,
-        "fiyat": s.fiyat,
-        "para_birimi": s.para_birimi or "TL",
-        "sozlesme_no": s.sozlesme_no,
-        "sozlesme_suresi": s.sozlesme_suresi,
-        "sozlesme_baslangic_tarihi": start,
-        "sozlesme_bitis_tarihi": end,
-        "baslangic_label": format_tr_date(start),
-        "bitis_label": format_tr_date(end),
-        "orijinal_sozlesme_no": s.orijinal_sozlesme_no,
-        "contract_durum": s.contract_durum,
-        "hat_no": s.hat_no,
-        "pop_id": s.pop_id,
-        "pop_kodu": s.pop_kodu,
-        "pop_adi": s.pop_adi,
-        "radius_username": s.radius_username,
-        "days_left": remaining_days(end),
-        "remaining_label": remaining_label(end),
-        "remaining_tone": remaining_tone(end),
-        "money": money(s.fiyat, s.para_birimi),
+        "id": getattr(s, "id", None),
+        "customer_id": getattr(s, "customer_id", None),
+        "location_id": getattr(s, "location_id", None),
+        "b_location_id": getattr(s, "b_location_id", None),
+        "product_id": getattr(s, "product_id", None),
+        "service_type": getattr(s, "service_type", None),
+        "status": getattr(s, "status", None),
+        "durum": getattr(s, "status", None),
+        "contract_durum": getattr(s, "contract_durum", None),
+        "is_related": is_rel,
+        "is_related_service": is_rel,
+        "related_service_id": getattr(s, "related_service_id", None),
+        "l1_servis_adi": getattr(s, "l1_servis_adi", None),
+        "billing_frequency": getattr(s, "billing_frequency", None),
+        "servis_gosterim_adi": getattr(s, "servis_gosterim_adi", None),
+        "a_ucu": getattr(s, "a_ucu", None),
+        "b_ucu": getattr(s, "b_ucu", None),
+        "paket_adi": getattr(s, "paket_adi", None),
+        "internet_hiz": getattr(s, "internet_hiz", None),
+        "taahhut_suresi": getattr(s, "taahhut_suresi", None),
+        "catalog_price_key": getattr(s, "catalog_price_key", None),
+        "fiyat": getattr(s, "fiyat", None),
+        "para_birimi": getattr(s, "para_birimi", None),
+        "sozlesme_no": getattr(s, "sozlesme_no", None),
+        "sozlesme_suresi": getattr(s, "sozlesme_suresi", None),
+        "sozlesme_baslangic_tarihi": getattr(s, "sozlesme_baslangic_tarihi", None),
+        "sozlesme_bitis_tarihi": getattr(s, "sozlesme_bitis_tarihi", None),
+        "orijinal_sozlesme_no": getattr(s, "orijinal_sozlesme_no", None),
+        "acc_mnger": getattr(s, "acc_mnger", None),
+        "sales_channel": getattr(s, "sales_channel", None),
+        "provider_code": getattr(s, "provider_code", None),
+        "equipment_ownership": getattr(s, "equipment_ownership", None),
+        "pop_id": getattr(s, "pop_id", None),
+        "pop_kodu": getattr(s, "pop_kodu", None),
+        "pop_adi": getattr(s, "pop_adi", None),
+        "lokasyon_kodu": getattr(s, "lokasyon_kodu", None),
+        "lokasyon_adi": getattr(s, "lokasyon_adi", None),
+        "b_lokasyon_kodu": getattr(s, "b_lokasyon_kodu", None),
+        "b_lokasyon_adi": getattr(s, "b_lokasyon_adi", None),
+        "switch_name": getattr(s, "switch_name", None),
+        "vlan_id": getattr(s, "vlan_id", None),
+        "port_id": getattr(s, "port_id", None),
+        "ip_ownership": getattr(s, "ip_ownership", None),
+        "assigned_ip": getattr(s, "assigned_ip", None),
+        "radius_username": getattr(s, "radius_username", None),
+        "hat_no": getattr(s, "hat_no", None),
+        "notes": getattr(s, "notes", None),
+        "created_at": getattr(s, "created_at", None),
+        "updated_at": getattr(s, "updated_at", None),
     }

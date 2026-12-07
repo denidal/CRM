@@ -44,6 +44,23 @@
     font-weight: 600;
     font-size: 0.92rem;
   }
+  .inline-check-row {
+    display: flex;
+    align-items: center;
+    gap: 8px;
+    margin-top: 12px;
+  }
+  .inline-check-row input[type="checkbox"] {
+    width: 16px;
+    height: 16px;
+    margin: 0;
+    cursor: pointer;
+  }
+  .inline-check-row label {
+    margin: 0;
+    cursor: pointer;
+    font-weight: 600;
+  }
 </style>
 
 <div class="page-head">
@@ -58,7 +75,8 @@
 
 {% if error %}
 <div class="error">{{ error }}</div>
-{% endif %}
+{% endif %} {% set loc_pool = customer_locations if (customer_locations is defined and customer_locations) else
+(locations or []) %}
 
 <form
   method="post"
@@ -130,6 +148,26 @@
         </select>
       </div>
     </div>
+
+    <!-- İlişkili Hizmet Seçimi -->
+    <div class="inline-check-row">
+      <input type="checkbox" name="is_related" id="is_related" value="1" onchange="onRelatedToggleChange()" />
+      <label for="is_related">İlişkili hizmet midir?</label>
+    </div>
+
+    <div id="related_service_wrap" class="field" style="display: none; margin-top: 10px; margin-bottom: 0">
+      <label for="related_service_id">İlişkili Önceki Hizmet (Aynı Lokasyon)</label>
+      <select name="related_service_id" id="related_service_id">
+        <option value="">— İlişkili önceki hizmeti seçin —</option>
+        {% for srv in existing_location_services or [] %} {% set s_is_map = srv is mapping %} {% set sid = srv.get("id")
+        if s_is_map else srv.id %} {% set s_name = (srv.get("servis_gosterim_adi") or srv.get("paket_adi") or
+        srv.get("l1_servis_adi") or srv.get("service_type") or ("Servis #" ~ (sid or ""))) if s_is_map else
+        (srv.servis_gosterim_adi or srv.paket_adi or srv.l1_servis_adi or srv.service_type or ("Servis #" ~ (sid or
+        ""))) %} {% set s_status = (srv.get("status") or "") if s_is_map else (srv.status or "") %}
+        <option value="{{ sid }}">#{{ sid }} — {{ s_name }}{% if s_status %} ({{ s_status }}){% endif %}</option>
+        {% endfor %}
+      </select>
+    </div>
   </div>
 
   <div id="new_location_box" class="sub-panel" style="display: none">
@@ -180,7 +218,7 @@
           <option
             value="ME IF Internet Hizmeti"
             data-source="tablo_1"
-            data-type="metro"
+            data-type="p2p"
             data-billing="aylık"
             data-display-pattern="speed_me">
             ME IF Internet Hizmeti
@@ -349,9 +387,83 @@
     </div>
   </div>
 
-  <div class="field" id="b_ucu_wrap" style="display: none">
-    <label>B Ucu (Karşı Lokasyon Adresi — ME IF / P2P)</label>
-    <input type="text" name="b_ucu" id="b_ucu" placeholder="B ucu adres bilgisi" />
+  <!-- P2P İKİNCİ LOKASYON (B UCU) -->
+  <div id="b_ucu_wrap" class="sub-panel" style="display: none">
+    <h3 style="margin: 0 0 10px 0">P2P İkinci Lokasyon (B Ucu)</h3>
+    <div class="grid-2">
+      <div class="field" style="margin-bottom: 0">
+        <label for="b_location_id">B Ucu Lokasyon / Adres *</label>
+        <select name="b_location_id" id="b_location_id" onchange="onBLocationSelectChange()">
+          <option value="">— İkinci lokasyon seçin —</option>
+          {% for loc in loc_pool or [] %} {% set is_map = loc is mapping %} {% set lid = loc.get("id") if is_map else
+          loc.id %} {% set llabel = (loc.get("label") or loc.get("lokasyon_adi") or loc.get("otel_adres") or ("Lokasyon
+          #" ~ (lid or ""))) if is_map else (loc.lokasyon_adi or loc.label or loc.otel_adres or ("Lokasyon #" ~ (lid or
+          ""))) %} {% set lcode = (loc.get("lokasyon_kodu") or loc.get("adres_kodu") or "") if is_map else
+          ((loc.lokasyon_kodu if loc.lokasyon_kodu is defined and loc.lokasyon_kodu else "") or (loc.adres_kodu if
+          loc.adres_kodu is defined and loc.adres_kodu else "")) %} {% set lcity = (loc.get("il") or "") if is_map else
+          (loc.il or "") %} {% set ldist = (loc.get("ilce") or "") if is_map else (loc.ilce or "") %} {% set laddr =
+          (loc.get("acik_adres") or loc.get("otel_adres") or "") if is_map else (loc.acik_adres or loc.otel_adres or "")
+          %}
+          <option
+            value="{{ lid }}"
+            data-label="{{ llabel }}"
+            data-code="{{ lcode }}"
+            data-city="{{ lcity }}"
+            data-district="{{ ldist }}"
+            data-address="{{ laddr }}">
+            {{ llabel }}{% if lcode and (lcode not in llabel) %} [{{ lcode }}]{% endif %}
+          </option>
+          {% endfor %}
+          <option value="__new_b__">+ Yeni B Ucu Lokasyon Ekle</option>
+        </select>
+      </div>
+
+      <div class="field" style="margin-bottom: 0">
+        <label for="b_ucu">B Ucu (Karşı Lokasyon Adresi — P2P)</label>
+        <input
+          type="text"
+          name="b_ucu"
+          id="b_ucu"
+          placeholder="B ucu seçildiğinde otomatik dolar"
+          oninput="this.dataset.manual = '1'" />
+      </div>
+    </div>
+
+    <div id="new_b_location_box" class="grid-3" style="display: none; margin-top: 10px">
+      <div class="field" style="margin-bottom: 0">
+        <label for="b_lokasyon_adi">B Ucu Lokasyon Adı *</label>
+        <input
+          type="text"
+          name="b_lokasyon_adi"
+          id="b_lokasyon_adi"
+          placeholder="Örn: Şube 2 / Karşı Uç"
+          oninput="syncBUcuFromInputs()" />
+      </div>
+      <div class="field" style="margin-bottom: 0">
+        <label for="b_lokasyon_il">İl</label>
+        <input type="text" name="b_lokasyon_il" id="b_lokasyon_il" placeholder="Örn: İstanbul" />
+      </div>
+      <div class="field" style="margin-bottom: 0">
+        <label for="b_lokasyon_adres">Açık Adres</label>
+        <input
+          type="text"
+          name="b_lokasyon_adres"
+          id="b_lokasyon_adres"
+          placeholder="B ucu açık adres"
+          oninput="syncBUcuFromInputs()" />
+      </div>
+    </div>
+  </div>
+
+  <div id="p2p_extra_fields" class="grid-2" style="display: none">
+    <div class="field" id="p2p_circuit_detail_wrap" style="display: none">
+      <label for="p2p_circuit_detail">ME IF Devre Detayı</label>
+      <input type="text" name="p2p_circuit_detail" id="p2p_circuit_detail" placeholder="Devre / erişim detayı" />
+    </div>
+    <div class="field" id="p2p_circuit_type_wrap" style="display: none">
+      <label for="p2p_circuit_type">P2P Devre Tipi</label>
+      <input type="text" name="p2p_circuit_type" id="p2p_circuit_type" placeholder="Örn: L2 Point-to-Point" />
+    </div>
   </div>
 
   <input type="hidden" name="service_type" id="service_type" value="metro" />
@@ -379,7 +491,7 @@
   </div>
 
   <!-- 5. TABLO-2 / TABLO-3: KABİN U VE IP BLOK -->
-  <div id="addons_subpanel" class="sub-panel">
+  <div id="addons_subpanel" class="sub-panel" style="display: none">
     <h3 style="margin: 0 0 10px 0">Kabin U ve IP Blok (Tablo-2 / Tablo-3)</h3>
     <div class="grid-2">
       <div class="field" id="kabin_u_wrap">
@@ -416,7 +528,6 @@
       <input name="start_date" type="date" value="{{ today or '' }}" />
     </div>
   </div>
-  
 
   <div id="money_summary" class="price-summary">Katalog Kaynağı: — | Birim Fiyat: 0,00 TL × 1 = Toplam: 0,00 TL</div>
 
@@ -463,6 +574,8 @@
           <option value="POP2">POP2</option>
         </select>
       </div>
+    </div>
+  </div>
 
   <!-- 8. SİPARİŞ FORMU VE SERVİS SÖZLEŞMESİ -->
   <div class="sub-panel">
@@ -636,6 +749,58 @@
     aUcuInput.value = addr;
   };
 
+  window.syncBUcuFromInputs = function () {
+    const bUcuInput = document.getElementById("b_ucu");
+    if (!bUcuInput || bUcuInput.dataset.manual === "1") return;
+
+    const bLocSel = document.getElementById("b_location_id");
+    let addr = "";
+
+    if (bLocSel && bLocSel.value === "__new_b__") {
+      addr =
+        (document.getElementById("b_lokasyon_adres")?.value || "").trim() ||
+        (document.getElementById("b_lokasyon_adi")?.value || "").trim();
+    } else if (bLocSel && bLocSel.value) {
+      const bOpt = bLocSel.options[bLocSel.selectedIndex];
+      addr = (bOpt?.dataset.address || bOpt?.dataset.label || "").trim();
+    }
+
+    bUcuInput.value = addr;
+  };
+
+  window.onBLocationSelectChange = function () {
+    const bLocSel = document.getElementById("b_location_id");
+    const newBBox = document.getElementById("new_b_location_box");
+    const bLocName = document.getElementById("b_lokasyon_adi");
+    const bUcuInput = document.getElementById("b_ucu");
+    if (!bLocSel) return;
+
+    if (bLocSel.value === "__new_b__") {
+      if (newBBox) newBBox.style.display = "grid";
+      if (bLocName) bLocName.required = true;
+    } else {
+      if (newBBox) newBBox.style.display = "none";
+      if (bLocName) bLocName.required = false;
+    }
+
+    if (bUcuInput) bUcuInput.dataset.manual = "";
+    window.syncBUcuFromInputs();
+  };
+
+  window.onRelatedToggleChange = function () {
+    const chk = document.getElementById("is_related");
+    const wrap = document.getElementById("related_service_wrap");
+    const sel = document.getElementById("related_service_id");
+    if (!chk || !wrap) return;
+
+    if (chk.checked) {
+      wrap.style.display = "block";
+    } else {
+      wrap.style.display = "none";
+      if (sel) sel.value = "";
+    }
+  };
+
   function buildDisplayName(l1Name, selLabel) {
     const l1Opt = document.getElementById("l1_servis_adi")?.selectedOptions?.[0];
     const pattern = l1Opt?.dataset.displayPattern || "fixed";
@@ -732,6 +897,7 @@
     const extraBox = document.getElementById("accmnger_install_section");
     const popWrap = document.getElementById("pop_wrap");
     const bUcuWrap = document.getElementById("b_ucu_wrap");
+    const bLocSel = document.getElementById("b_location_id");
     const p2pBox = document.getElementById("p2p_extra_fields");
     const p2pDetailWrap = document.getElementById("p2p_circuit_detail_wrap");
     const p2pTypeWrap = document.getElementById("p2p_circuit_type_wrap");
@@ -753,7 +919,7 @@
     if (extraBox) extraBox.style.display = isOneTime ? "none" : "block";
 
     if (addonsBox) {
-      if (isOneTime) {
+      if (!l1Val || isOneTime) {
         addonsBox.style.display = "none";
       } else if (source === "tablo_2") {
         addonsBox.style.display = "block";
@@ -770,17 +936,32 @@
       }
     }
 
+    const isP2P = svcType === "p2p" || l1Val === "P2P Kapasite Hizmeti" || l1Val === "ME IF Internet Hizmeti";
     const showMeIfP2p = l1Val === "ME IF Internet Hizmeti";
     const showP2pCap = l1Val === "P2P Kapasite Hizmeti";
-    if (bUcuWrap) bUcuWrap.style.display = showMeIfP2p || showP2pCap ? "block" : "none";
+
+    if (bUcuWrap) {
+      bUcuWrap.style.display = isP2P ? "block" : "none";
+    }
+    if (bLocSel) {
+      bLocSel.required = Boolean(isP2P);
+      if (!isP2P) {
+        bLocSel.value = "";
+        window.onBLocationSelectChange();
+      } else {
+        window.syncBUcuFromInputs();
+      }
+    }
     if (popWrap) popWrap.style.display = showP2pCap ? "none" : "block";
     if (p2pBox) p2pBox.style.display = showMeIfP2p || showP2pCap ? "grid" : "none";
     if (p2pDetailWrap) p2pDetailWrap.style.display = showMeIfP2p ? "block" : "none";
     if (p2pTypeWrap) p2pTypeWrap.style.display = showP2pCap ? "block" : "none";
 
-    speedSel.innerHTML = '<option value="">— Seçin —</option>';
+    if (speedSel) {
+      speedSel.innerHTML = '<option value="">— Seçin —</option>';
+    }
 
-    if (source === "tablo_1") {
+    if (source === "tablo_1" && speedSel) {
       if (subBox) subBox.style.display = "block";
       if (commitWrap) commitWrap.style.display = "block";
       if (titleEl) titleEl.textContent = `${l1Val} — Tablo-1`;
@@ -913,6 +1094,8 @@
   syncMusteriBadge();
   populateAddons();
   window.onLocationSelectChange();
-  window.recalculateAmount();
+  window.onBLocationSelectChange();
+  window.onRelatedToggleChange();
+  window.onL1ServiceChange();
 </script>
 {% endblock %}

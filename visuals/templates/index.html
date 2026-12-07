@@ -1,36 +1,101 @@
-{% extends "base.html" %}
-{% block content %}
-<h1 class="hero-title">{{ company_name or 'CRM' }}</h1>
-<p class="hero-sub">Müşteri ve sözleşme özeti</p>
+{% extends "base.html" %} {% block content %} {% set active_cust_cnt = stats.active_customer_count if
+stats.active_customer_count is defined else (active_customers_count if active_customers_count is defined else 0) %} {%
+set reg_cust_cnt = stats.registered_customer_count if stats.registered_customer_count is defined else
+(registered_customers_count if registered_customers_count is defined else 0) %} {% set total_cust_cnt =
+stats.customer_count if stats.customer_count is defined else reg_cust_cnt %} {% set active_svc_cnt =
+stats.active_service_count if stats.active_service_count is defined else (active_services_count if active_services_count
+is defined else 0) %} {% set installing_svc_cnt = stats.installing_service_count if stats.installing_service_count is
+defined else (installing_services_count if installing_services_count is defined else 0) %} {% set act_rev_lbl =
+stats.active_revenue_label if stats.active_revenue_label is defined else ((active_revenue ~ ' TL') if active_revenue is
+defined else '0,00 TL') %} {% set pend_rev_lbl = stats.pending_revenue_label if stats.pending_revenue_label is defined
+else ((pending_revenue ~ ' TL') if pending_revenue is defined else '0,00 TL') %} {% set overdue_lbl =
+stats.overdue_receivables_label if stats.overdue_receivables_label is defined else ((overdue_receivables ~ ' TL') if
+overdue_receivables is defined else '0,00 TL') %} {% set overdue_note = stats.overdue_receivables_note if
+stats.overdue_receivables_note is defined else ((overdue_invoices_count ~ ' vadesi geçmiş fatura') if
+overdue_invoices_count is defined and overdue_invoices_count else 'Paraşüt entegrasyonuna hazır') %}
+
+<div
+  class="hero-row"
+  style="display: flex; align-items: flex-end; justify-content: space-between; gap: 16px; flex-wrap: wrap">
+  <div>
+    <h1 class="hero-title">{{ company_name or 'CRM' }}</h1>
+    <p class="hero-sub">Müşteri, servis, gelir ve sözleşme özeti</p>
+  </div>
+  <div>
+    <a class="btn" href="/export/excel">Excel İndir (.xlsx)</a>
+  </div>
+</div>
 
 <section class="stat-shell">
   <div class="stats">
     <a class="stat-card" href="/customers">
       <div class="stat-icon purple">
-        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M16 21v-2a4 4 0 0 0-4-4H6a4 4 0 0 0-4 4v2"/><circle cx="9" cy="7" r="4"/><path d="M22 21v-2a4 4 0 0 0-3-3.87"/><path d="M16 3.13a4 4 0 0 1 0 7.75"/></svg>
+        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
+          <path d="M16 21v-2a4 4 0 0 0-4-4H6a4 4 0 0 0-4 4v2" />
+          <circle cx="9" cy="7" r="4" />
+          <path d="M22 21v-2a4 4 0 0 0-3-3.87" />
+          <path d="M16 3.13a4 4 0 0 1 0 7.75" />
+        </svg>
       </div>
       <div>
-        <h3 class="stat-title">Müşteri Listesi</h3>
-        <div class="stat-count">{{ stats.customer_count }} müşteri</div>
+        <h3 class="stat-title">Müşteriler</h3>
+        <div class="stat-count">{{ active_cust_cnt }} aktif müşteri</div>
         <div class="stat-lines purple">
-          {% for b in stats.service_breakdown %}
-          {{ b.type }}: {{ b.count }} · {{ b.revenue_label }}<br />
-          {% else %}
-          Henüz hizmet yok<br />
-          {% endfor %}
-          <strong>Toplam: {{ stats.total_revenue_label }}</strong>
+          Kayıtlı (aktif/tamamlanmış servisi yok): <strong>{{ reg_cust_cnt }}</strong><br />
+          Toplam kayıtlı müşteri: {{ total_cust_cnt }}
         </div>
       </div>
     </a>
 
-    <a class="stat-card" href="/contracts?type=internet">
+    <a class="stat-card" href="/servisler">
       <div class="stat-icon blue">
-        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M5 12.55a11 11 0 0 1 14.08 0"/><path d="M1.42 9a16 16 0 0 1 21.16 0"/><path d="M8.53 16.11a6 6 0 0 1 6.95 0"/><circle cx="12" cy="20" r="1"/></svg>
+        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
+          <path d="M5 12.55a11 11 0 0 1 14.08 0" />
+          <path d="M1.42 9a16 16 0 0 1 21.16 0" />
+          <path d="M8.53 16.11a6 6 0 0 1 6.95 0" />
+          <circle cx="12" cy="20" r="1" />
+        </svg>
       </div>
       <div>
-        <h3 class="stat-title">İnternet Sözleşmeleri</h3>
-        <div class="stat-count">{{ stats.internet_count }} aktif sözleşme</div>
-        <div class="stat-lines blue">Hotspot: {{ stats.hotspot_count }} aktif</div>
+        <h3 class="stat-title">Servisler</h3>
+        <div class="stat-count">{{ active_svc_cnt }} aktif servis</div>
+        <div class="stat-lines blue">
+          Kurulumda: <strong>{{ installing_svc_cnt }}</strong><br />
+          İnternet: {{ stats.internet_count or 0 }} · Hotspot: {{ stats.hotspot_count or 0 }}
+        </div>
+      </div>
+    </a>
+
+    <a class="stat-card" href="/finance">
+      <div class="stat-icon green">
+        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
+          <line x1="12" y1="1" x2="12" y2="23" />
+          <path d="M17 5H9.5a3.5 3.5 0 0 0 0 7h5a3.5 3.5 0 0 1 0 7H6" />
+        </svg>
+      </div>
+      <div>
+        <h3 class="stat-title">Aktif &amp; Bekleyen Gelir</h3>
+        <div class="stat-count">{{ act_rev_lbl }}</div>
+        <div class="stat-lines">
+          Bekleyen gelir (kurulum kıst): <strong>{{ pend_rev_lbl }}</strong><br />
+          {% for b in (stats.service_breakdown or []) %} {{ b.type }}: {{ b.count }} · {{ b.revenue_label }}{% if not
+          loop.last %} · {% endif %} {% endfor %}
+        </div>
+      </div>
+    </a>
+
+    <a class="stat-card" href="/finance/invoices">
+      <div class="stat-icon amber">
+        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
+          <circle cx="12" cy="12" r="10" />
+          <line x1="12" y1="8" x2="12" y2="12" />
+          <line x1="12" y1="16" x2="12.01" y2="16" />
+        </svg>
+      </div>
+      <div>
+        <h3 class="stat-title">Vadesi Geçmiş Alacaklar</h3>
+        <div class="stat-count">{{ overdue_lbl }}</div>
+        <div class="stat-lines">{{ overdue_note }}</div>
       </div>
     </a>
   </div>
@@ -39,7 +104,7 @@
 <section class="panel">
   <div class="panel-head">
     <span class="warn-dot" aria-hidden="true"></span>
-    <h2>Acil Takip (&lt; 60 gün)</h2>
+    <h2>Acil Takip (less than 60 gün)</h2>
   </div>
   <div class="urgent-wrap">
     <table class="table">
@@ -63,13 +128,23 @@
           </td>
           <td>{{ row.sozlesme_no or ('#' ~ row.id) }}</td>
           <td>{{ row.service_type }}</td>
-          <td>{{ row.bitis_label }}</td>
-          <td><span class="badge warn">{{ row.remaining_label }}</span></td>
-          <td>{{ row.money }}</td>
+          <td>{{ row.bitis_label or row.sozlesme_bitis_tarihi or '—' }}</td>
+          <td>
+            <span class="badge warn"
+              >{{ row.remaining_label or ((row.days_left ~ ' gün') if row.days_left is defined and row.days_left is not
+              none else '—') }}</span
+            >
+          </td>
+          <td>
+            {{ row.money if row.money is defined and row.money else ((row.fiyat ~ ' ' ~ (row.para_birimi or 'TL')) if
+            row.fiyat is defined and row.fiyat is not none else '—') }}
+          </td>
           <td><a class="btn sm" href="/customers/{{ row.customer_id }}">Aç</a></td>
         </tr>
         {% else %}
-        <tr><td colspan="7" class="muted">60 gün içinde biten sözleşme yok.</td></tr>
+        <tr>
+          <td colspan="7" class="muted">60 gün içinde biten sözleşme yok.</td>
+        </tr>
         {% endfor %}
       </tbody>
     </table>
@@ -101,12 +176,17 @@
         </td>
         <td>{{ row.sozlesme_no or ('#' ~ row.id) }}</td>
         <td>{{ row.service_type }}</td>
-        <td><span class="badge warn">{{ row.contract_durum or 'teklif' }}</span></td>
-        <td>{{ row.money }}</td>
-        <td><a class="btn sm" href="/contracts/{{ row.id }}/edit">İncele</a></td>
+        <td><span class="badge warn">{{ row.contract_durum or row.status or 'teklif' }}</span></td>
+        <td>
+          {{ row.money if row.money is defined and row.money else ((row.fiyat ~ ' ' ~ (row.para_birimi or 'TL')) if
+          row.fiyat is defined and row.fiyat is not none else '—') }}
+        </td>
+        <td><a class="btn sm" href="/services/{{ row.id }}">İncele</a></td>
       </tr>
       {% else %}
-      <tr><td colspan="6" class="muted">Onay bekleyen kayıt yok.</td></tr>
+      <tr>
+        <td colspan="6" class="muted">Onay bekleyen kayıt yok.</td>
+      </tr>
       {% endfor %}
     </tbody>
   </table>

@@ -7,6 +7,7 @@ from decimal import Decimal
 from typing import TYPE_CHECKING, Optional
 
 from sqlalchemy import (
+    Boolean,
     Date,
     DateTime,
     ForeignKey,
@@ -21,7 +22,7 @@ from sqlalchemy.orm import Mapped, mapped_column, relationship
 from data.config.db import Base
 
 if TYPE_CHECKING:
-    from data.models.customer import Customer
+    from data.models.customer import Customer, CustomerDocument
     from data.models.pop import Pop
 
 
@@ -60,7 +61,16 @@ class ServiceLocation(Base):
         DateTime, server_default=func.now(), nullable=True
     )
 
-    services: Mapped[list[ServiceSale]] = relationship("ServiceSale", back_populates="location")
+    services: Mapped[list[ServiceSale]] = relationship(
+        "ServiceSale",
+        back_populates="location",
+        foreign_keys="ServiceSale.location_id",
+    )
+    b_end_services: Mapped[list[ServiceSale]] = relationship(
+        "ServiceSale",
+        back_populates="b_location",
+        foreign_keys="ServiceSale.b_location_id",
+    )
 
 
 class ServiceStatusLog(Base):
@@ -91,12 +101,23 @@ class ServiceSale(Base):
     location_id: Mapped[Optional[int]] = mapped_column(
         Integer, ForeignKey("service_locations.id", ondelete="SET NULL"), nullable=True, index=True
     )
+    b_location_id: Mapped[Optional[int]] = mapped_column(
+        Integer, ForeignKey("service_locations.id", ondelete="SET NULL"), nullable=True, index=True
+    )
     product_id: Mapped[Optional[int]] = mapped_column(
         Integer, ForeignKey("products.id", ondelete="SET NULL"), nullable=True, index=True
     )
 
     service_type: Mapped[str] = mapped_column(String(30), nullable=False)  # internet|hotspot|interfiber|p2p
     status: Mapped[str] = mapped_column(String(30), nullable=False, default="teklif")
+
+    # Related service linkage
+    is_related_service: Mapped[bool] = mapped_column(
+        Boolean, nullable=False, default=False, server_default="false", index=True
+    )
+    related_service_id: Mapped[Optional[int]] = mapped_column(
+        Integer, ForeignKey("service_sales.id", ondelete="SET NULL"), nullable=True, index=True
+    )
 
     # Technical — optional, attached to the service
     pop_id: Mapped[Optional[int]] = mapped_column(
@@ -117,6 +138,7 @@ class ServiceSale(Base):
     billing_frequency: Mapped[Optional[str]] = mapped_column(String(30), nullable=True)
     servis_gosterim_adi: Mapped[Optional[str]] = mapped_column(String(200), nullable=True)
     a_ucu: Mapped[Optional[str]] = mapped_column(Text, nullable=True)
+    b_ucu: Mapped[Optional[str]] = mapped_column(Text, nullable=True)
     paket_adi: Mapped[Optional[str]] = mapped_column(String(255), nullable=True)
     internet_hiz: Mapped[Optional[str]] = mapped_column(String(50), nullable=True)
     taahhut_suresi: Mapped[Optional[str]] = mapped_column(
@@ -129,6 +151,7 @@ class ServiceSale(Base):
     sozlesme_suresi: Mapped[Optional[str]] = mapped_column(String(50), nullable=True)
     sozlesme_baslangic_tarihi: Mapped[Optional[date]] = mapped_column(Date, nullable=True)
     sozlesme_bitis_tarihi: Mapped[Optional[date]] = mapped_column(Date, nullable=True)
+    tahmini_kurulum_tarihi: Mapped[Optional[date]] = mapped_column(Date, nullable=True)
     orijinal_sozlesme_no: Mapped[Optional[str]] = mapped_column(String(100), nullable=True)
 
     # BTK / ISS abone fields (optional at create)
@@ -153,7 +176,19 @@ class ServiceSale(Base):
 
     customer: Mapped[Customer] = relationship("Customer", back_populates="service_sales")
     location: Mapped[Optional[ServiceLocation]] = relationship(
-        "ServiceLocation", back_populates="services"
+        "ServiceLocation",
+        back_populates="services",
+        foreign_keys=[location_id],
+    )
+    b_location: Mapped[Optional[ServiceLocation]] = relationship(
+        "ServiceLocation",
+        back_populates="b_end_services",
+        foreign_keys=[b_location_id],
+    )
+    related_service: Mapped[Optional[ServiceSale]] = relationship(
+        "ServiceSale",
+        remote_side=[id],
+        foreign_keys=[related_service_id],
     )
     # Account Manager & Provider / Equipment
     acc_mnger: Mapped[Optional[str]] = mapped_column(String(120), nullable=True)
@@ -167,6 +202,33 @@ class ServiceSale(Base):
         cascade="all, delete-orphan",
         order_by="ServiceStatusLog.changed_at.desc()",
     )
+    documents: Mapped[list[CustomerDocument]] = relationship(
+        "CustomerDocument",
+        back_populates="service_sale",
+        cascade="all, delete-orphan",
+        order_by="CustomerDocument.uploaded_at.desc()",
+    )
+
+    @property
+    def order_forms(self) -> list[CustomerDocument]:
+        return [d for d in (self.documents or []) if d.doc_type == "siparis_formu"]
+
+    @property
+    def service_contracts(self) -> list[CustomerDocument]:
+        return [
+            d
+            for d in (self.documents or [])
+            if d.doc_type in {"servis_sozlesmesi", "ek_sozlesme"}
+        ]
+
+    def mark_related_with(self, prior_service: ServiceSale) -> None:
+        """Mark both this service and the chosen prior service as related."""
+        self.is_related_service = True
+        prior_service.is_related_service = True
+        if prior_service.id is not None:
+            self.related_service_id = prior_service.id
+        else:
+            self.related_service = prior_service
 
     @property
     def pop_kodu(self) -> str | None:
@@ -183,3 +245,11 @@ class ServiceSale(Base):
     @property
     def lokasyon_adi(self) -> str | None:
         return self.location.lokasyon_adi if self.location else None
+
+    @property
+    def b_lokasyon_kodu(self) -> str | None:
+        return self.b_location.lokasyon_kodu if self.b_location else None
+
+    @property
+    def b_lokasyon_adi(self) -> str | None:
+        return self.b_location.lokasyon_adi if self.b_location else None

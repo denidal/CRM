@@ -99,6 +99,8 @@
           <!-- Lokasyon altındaki Servisler (varsayılan gizli) -->
           <div class="tree-children nested" id="{{ l_panel_id }}" style="display: none">
             {% if loc_services %} {% for srv in loc_services %}
+            {% set srv_contract_doc = srv.contract_doc if srv.contract_doc is defined and srv.contract_doc else (srv.order_form_doc if srv.order_form_doc is defined and srv.order_form_doc else None) %}
+            {% set srv_contract_url = srv.contract_url if srv.contract_url is defined and srv.contract_url else (srv.order_form_url if srv.order_form_url is defined and srv.order_form_url else ((srv_contract_doc.url if srv_contract_doc and srv_contract_doc.url is defined and srv_contract_doc.url else (('/documents/' ~ srv_contract_doc.id ~ '/file') if srv_contract_doc and srv_contract_doc.id is defined and srv_contract_doc.id else ('/services/' ~ srv.id ~ '#service-documents'))))) %}
             <div class="tree-row service-row">
               <div class="tree-left">
                 <span class="service-dot">•</span>
@@ -106,13 +108,22 @@
                   >{{ srv.servis_gosterim_adi or srv.paket_adi or srv.product_name or srv.internet_hiz or ('Servis #' ~
                   srv.id) }}</span
                 >
-                {% if srv.service_type %}
+                {% if srv.has_related_r %}
+                <span class="related-r-badge" title="İlişkili Hizmet">R</span>
+                {% endif %} {% if srv.service_type %}
                 <span class="badge muted">{{ srv.service_type }}</span>
                 {% endif %} {% if srv.durum or srv.status %}
                 <span class="badge blue">{{ srv.durum or srv.status }}</span>
                 {% endif %}
               </div>
               <div class="actions tree-actions">
+                <a
+                  class="btn ghost sm"
+                  href="{{ srv_contract_url }}"
+                  {% if '/documents/' in srv_contract_url %}target="_blank"{% endif %}
+                  title="Sözleşme / Sipariş Formu">
+                  Sözleşme
+                </a>
                 <a class="btn ghost sm" href="/services/{{ srv.id }}">Detayları Gör</a>
               </div>
             </div>
@@ -131,6 +142,8 @@
           </div>
           <div class="tree-children nested" style="display: block">
             {% for srv in c_unassigned %}
+            {% set srv_contract_doc = srv.contract_doc if srv.contract_doc is defined and srv.contract_doc else (srv.order_form_doc if srv.order_form_doc is defined and srv.order_form_doc else None) %}
+            {% set srv_contract_url = srv.contract_url if srv.contract_url is defined and srv.contract_url else (srv.order_form_url if srv.order_form_url is defined and srv.order_form_url else ((srv_contract_doc.url if srv_contract_doc and srv_contract_doc.url is defined and srv_contract_doc.url else (('/documents/' ~ srv_contract_doc.id ~ '/file') if srv_contract_doc and srv_contract_doc.id is defined and srv_contract_doc.id else ('/services/' ~ srv.id ~ '#service-documents'))))) %}
             <div class="tree-row service-row">
               <div class="tree-left">
                 <span class="service-dot">•</span>
@@ -138,13 +151,22 @@
                   >{{ srv.servis_gosterim_adi or srv.paket_adi or srv.product_name or srv.internet_hiz or ('Servis #' ~
                   srv.id) }}</span
                 >
-                {% if srv.service_type %}
+                {% if srv.has_related_r %}
+                <span class="related-r-badge" title="İlişkili Hizmet">R</span>
+                {% endif %} {% if srv.service_type %}
                 <span class="badge muted">{{ srv.service_type }}</span>
                 {% endif %} {% if srv.durum or srv.status %}
                 <span class="badge blue">{{ srv.durum or srv.status }}</span>
                 {% endif %}
               </div>
               <div class="actions tree-actions">
+                <a
+                  class="btn ghost sm"
+                  href="{{ srv_contract_url }}"
+                  {% if '/documents/' in srv_contract_url %}target="_blank"{% endif %}
+                  title="Sözleşme / Sipariş Formu">
+                  Sözleşme
+                </a>
                 <a class="btn ghost sm" href="/services/{{ srv.id }}">Detayları Gör</a>
               </div>
             </div>
@@ -152,6 +174,8 @@
           </div>
         </div>
         {% endif %} {% elif c_all_services %} {% for srv in c_all_services %}
+        {% set srv_contract_doc = srv.contract_doc if srv.contract_doc is defined and srv.contract_doc else (srv.order_form_doc if srv.order_form_doc is defined and srv.order_form_doc else None) %}
+        {% set srv_contract_url = srv.contract_url if srv.contract_url is defined and srv.contract_url else (srv.order_form_url if srv.order_form_url is defined and srv.order_form_url else ((srv_contract_doc.url if srv_contract_doc and srv_contract_doc.url is defined and srv_contract_doc.url else (('/documents/' ~ srv_contract_doc.id ~ '/file') if srv_contract_doc and srv_contract_doc.id is defined and srv_contract_doc.id else ('/services/' ~ srv.id ~ '#service-documents'))))) %}
         <div class="tree-row service-row">
           <div class="tree-left">
             <span class="service-dot">•</span>
@@ -159,13 +183,22 @@
               >{{ srv.servis_gosterim_adi or srv.paket_adi or srv.product_name or srv.internet_hiz or ('Servis #' ~
               srv.id) }}</span
             >
-            {% if srv.service_type %}
+            {% if srv.has_related_r %}
+            <span class="related-r-badge" title="İlişkili Hizmet">R</span>
+            {% endif %} {% if srv.service_type %}
             <span class="badge muted">{{ srv.service_type }}</span>
             {% endif %} {% if srv.durum or srv.status %}
             <span class="badge blue">{{ srv.durum or srv.status }}</span>
             {% endif %}
           </div>
           <div class="actions tree-actions">
+            <a
+              class="btn ghost sm"
+              href="{{ srv_contract_url }}"
+              {% if '/documents/' in srv_contract_url %}target="_blank"{% endif %}
+              title="Sözleşme / Sipariş Formu">
+              Sözleşme
+            </a>
             <a class="btn ghost sm" href="/services/{{ srv.id }}">Detayları Gör</a>
           </div>
         </div>
@@ -181,6 +214,20 @@
 </section>
 
 <style>
+  .related-r-badge {
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    width: 20px;
+    height: 20px;
+    border-radius: 999px;
+    background: #2563eb;
+    color: #ffffff;
+    font-size: 0.75rem;
+    font-weight: 700;
+    line-height: 1;
+    flex-shrink: 0;
+  }
   .tree-list {
     display: flex;
     flex-direction: column;

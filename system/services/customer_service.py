@@ -184,6 +184,7 @@ class CustomerService:
             rel_path = str(full_path.relative_to(Path(__file__).resolve().parents[2])).replace("\\", "/")
             rec = CustomerDocument(
                 customer_id=customer_id,
+                scope="customer",
                 doc_type=doc_type,
                 original_filename=orig_name,
                 stored_path=rel_path,
@@ -240,6 +241,42 @@ class CustomerService:
                 "posta_kodu": primary.posta_kodu,
             },
         )
+    def list_service_documents(
+        self, service_sale_id: int, *, customer_id: int | None = None
+    ) -> list[CustomerDocument]:
+        stmt = select(CustomerDocument).where(CustomerDocument.service_sale_id == service_sale_id)
+        if customer_id is not None:
+            stmt = stmt.where(CustomerDocument.customer_id == customer_id)
+        stmt = stmt.order_by(CustomerDocument.uploaded_at.desc(), CustomerDocument.id.desc())
+        return list(self.db.execute(stmt).scalars().all())
+
+    def get_customer_documents_grouped(
+        self, customer_id: int
+    ) -> dict[str, list[CustomerDocument]]:
+        docs = self.list_documents(customer_id)
+        master_types = {"msa", "cerceve_sozlesmesi", "genel_sozlesme"}
+        addendum_types = {"servis_sozlesmesi", "ek_sozlesme"}
+
+        return {
+            "all": docs,
+            "master_contracts": [
+                d for d in docs if d.service_sale_id is None and d.doc_type in master_types
+            ],
+            "service_contracts": [
+                d for d in docs if d.doc_type in addendum_types
+            ],
+            "order_forms": [
+                d for d in docs if d.doc_type == "siparis_formu"
+            ],
+            "general_files": [
+                d
+                for d in docs
+                if d.service_sale_id is None
+                and d.doc_type not in master_types
+                and d.doc_type not in addendum_types
+                and d.doc_type != "siparis_formu"
+            ],
+        }
 
     def _ensure_primary_from_flat(self, customer: Customer) -> None:
         if customer.addresses:
