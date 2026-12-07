@@ -1,10 +1,12 @@
 {% extends "base.html" %} {% block content %} {% set doc_type_labels = { "msa": "MSA / Çerçeve Sözleşme",
-"framework_contract": "Çerçeve Sözleşme", "servis_sozlesmesi": "Servis Sözleşmesi", "sozlesme": "Sözleşme / Ek
-Protokol", "siparis_formu": "Sipariş Formu", "vergi_levhasi": "Vergi Levhası", "imza_sirkuleri": "İmza Sirküleri",
+"framework_contract": "Çerçeve Sözleşme", "cerceve_sozlesmesi": "Çerçeve Sözleşme", "servis_sozlesmesi": "Servis
+Sözleşmesi", "ek_sozlesme": "Ek Sözleşme", "sozlesme": "Sözleşme / Ek Protokol", "siparis_formu": "Sipariş Formu",
+"vergi_levhasi": "Vergi Levhası", "imza_sirkuleri": "İmza Sirküleri", "imza_beyannamesi": "İmza Beyannamesi",
 "ticaret_sicil": "Ticaret Sicil Gazetesi", "yetkili_kimlik": "Yetkili Kimlik Fotokopisi" } %} {% set labels = doc_labels
 or doc_type_labels %} {% set all_customer_docs = customer_documents if customer_documents is defined and
 customer_documents else (documents if documents is defined else []) %} {% set svc_docs_map =
-service_documents_by_service if service_documents_by_service is defined and service_documents_by_service else {} %}
+service_documents_by_service if service_documents_by_service is defined and service_documents_by_service else {} %} {%
+set customer_services_list = services if services is defined and services else [] %}
 
 <div class="page-head">
   <div>
@@ -117,29 +119,48 @@ service_documents_by_service if service_documents_by_service is defined and serv
         <tr>
           <th>Servis</th>
           <th>Durum</th>
-          <th>Sözleşme / Sipariş</th>
+          <th>Sözleşmeler</th>
           <th style="text-align: right">İşlem</th>
         </tr>
       </thead>
       <tbody>
-        {% for s in node.services %} {% set s_contract_url = s.contract_url or (s.contract_doc.url if s.contract_doc and
-        s.contract_doc.url else (('/documents/' ~ s.contract_doc.id ~ '/file') if s.contract_doc and s.contract_doc.id
-        else None)) %} {% set s_order_url = s.order_form_url or (s.order_form_doc.url if s.order_form_doc and
-        s.order_form_doc.url else (('/documents/' ~ s.order_form_doc.id ~ '/file') if s.order_form_doc and
-        s.order_form_doc.id else None)) %}
+        {% for s in node.services %} {% set s_name = s.servis_gosterim_adi or s.paket_adi or s.product_name or
+        s.hizmet_turu or ('Servis #' ~ s.id) %} {% set s_docs = s.matched_contracts if s.matched_contracts is defined
+        and s.matched_contracts else (s.documents if s.documents is defined and s.documents else (svc_docs_map.get(s.id,
+        []) if s.id is not none else [])) %}
         <tr>
-          <td>{{ s.servis_gosterim_adi or s.paket_adi or s.product_name or s.hizmet_turu or ('Servis #' ~ s.id) }}</td>
+          <td>
+            <span style="display: inline-flex; align-items: center; gap: 6px">
+              <span>{{ s_name }}</span>
+              {% if s.has_related_r %}
+              <span
+                title="İlişkili Hizmet"
+                style="
+                  display: inline-flex;
+                  align-items: center;
+                  justify-content: center;
+                  width: 18px;
+                  height: 18px;
+                  border-radius: 999px;
+                  background: #1d4ed8;
+                  color: #ffffff;
+                  font-size: 0.72rem;
+                  font-weight: 700;
+                  line-height: 1;
+                ">
+                R
+              </span>
+              {% endif %}
+            </span>
+          </td>
           <td><span class="badge blue">{{ s.durum or s.status or '—' }}</span></td>
           <td>
-            <div style="display: flex; gap: 6px; flex-wrap: wrap">
-              {% if s_contract_url %}
-              <a class="btn ghost sm" href="{{ s_contract_url }}" target="_blank">Sözleşme</a>
-              {% endif %} {% if s_order_url %}
-              <a class="btn ghost sm" href="{{ s_order_url }}" target="_blank">Sipariş Formu</a>
-              {% endif %} {% if not s_contract_url and not s_order_url %}
-              <span class="muted">—</span>
-              {% endif %}
-            </div>
+            <button
+              type="button"
+              class="btn ghost sm"
+              onclick="openServiceContractsModal({{ s.id }}, '{{ s_name | e }}')">
+              Sözleşmeler ({{ s_docs | length }})
+            </button>
           </td>
           <td style="text-align: right">
             <a class="btn ghost sm" href="/services/{{ s.id }}">Detayları Gör</a>
@@ -152,35 +173,54 @@ service_documents_by_service if service_documents_by_service is defined and serv
     <p class="muted" style="margin: 0 0 8px 0">Bu lokasyonda servis bulunmuyor.</p>
     {% endif %}
   </div>
-  {% endfor %} {% elif services %}
+  {% endfor %} {% elif customer_services_list %}
   <table class="table">
     <thead>
       <tr>
         <th>Servis</th>
         <th>Durum</th>
-        <th>Sözleşme / Sipariş</th>
+        <th>Sözleşmeler</th>
         <th style="text-align: right">İşlem</th>
       </tr>
     </thead>
     <tbody>
-      {% for s in services %} {% set s_contract_url = s.contract_url or (s.contract_doc.url if s.contract_doc and
-      s.contract_doc.url else (('/documents/' ~ s.contract_doc.id ~ '/file') if s.contract_doc and s.contract_doc.id
-      else None)) %} {% set s_order_url = s.order_form_url or (s.order_form_doc.url if s.order_form_doc and
-      s.order_form_doc.url else (('/documents/' ~ s.order_form_doc.id ~ '/file') if s.order_form_doc and
-      s.order_form_doc.id else None)) %}
+      {% for s in customer_services_list %} {% set s_name = s.paket_adi or s.product_name or s.hizmet_turu or ('Servis
+      #' ~ s.id) %} {% set s_docs = s.matched_contracts if s.matched_contracts is defined and s.matched_contracts else
+      (s.documents if s.documents is defined and s.documents else (svc_docs_map.get(s.id, []) if s.id is not none else
+      [])) %}
       <tr>
-        <td>{{ s.paket_adi or s.product_name or s.hizmet_turu or ('Servis #' ~ s.id) }}</td>
+        <td>
+          <span style="display: inline-flex; align-items: center; gap: 6px">
+            <span>{{ s_name }}</span>
+            {% if s.has_related_r %}
+            <span
+              title="İlişkili Hizmet"
+              style="
+                display: inline-flex;
+                align-items: center;
+                justify-content: center;
+                width: 18px;
+                height: 18px;
+                border-radius: 999px;
+                background: #1d4ed8;
+                color: #ffffff;
+                font-size: 0.72rem;
+                font-weight: 700;
+                line-height: 1;
+              ">
+              R
+            </span>
+            {% endif %}
+          </span>
+        </td>
         <td><span class="badge blue">{{ s.durum or s.status or '—' }}</span></td>
         <td>
-          <div style="display: flex; gap: 6px; flex-wrap: wrap">
-            {% if s_contract_url %}
-            <a class="btn ghost sm" href="{{ s_contract_url }}" target="_blank">Sözleşme</a>
-            {% endif %} {% if s_order_url %}
-            <a class="btn ghost sm" href="{{ s_order_url }}" target="_blank">Sipariş Formu</a>
-            {% endif %} {% if not s_contract_url and not s_order_url %}
-            <span class="muted">—</span>
-            {% endif %}
-          </div>
+          <button
+            type="button"
+            class="btn ghost sm"
+            onclick="openServiceContractsModal({{ s.id }}, '{{ s_name | e }}')">
+            Sözleşmeler ({{ s_docs | length }})
+          </button>
         </td>
         <td style="text-align: right">
           <a class="btn ghost sm" href="/services/{{ s.id }}">Detayları Gör</a>
@@ -194,10 +234,54 @@ service_documents_by_service if service_documents_by_service is defined and serv
   {% endif %}
 </section>
 
+{% set contract_types = ["msa", "framework_contract", "cerceve_sozlesmesi", "servis_sozlesmesi", "ek_sozlesme",
+"sozlesme", "siparis_formu"] %} {% set msa_types = ["msa", "framework_contract", "cerceve_sozlesmesi"] %} {% set
+service_contract_types = ["servis_sozlesmesi", "ek_sozlesme", "sozlesme"] %} {% set doc_ns =
+namespace(contract_items=[], company_docs=[], service_contract_map={}) %} {% for d in all_customer_docs %} {% set did =
+d.id if d.id is defined else d.get('id') %} {% set dtype = ((d.doc_type if d.doc_type is defined else d.get('doc_type'))
+or '') | lower %} {% set doc_url = (d.url if d.url is defined else d.get('url')) or (('/documents/' ~ did ~ '/file') if
+did else None) %} {% if dtype in contract_types %} {% set fname = (d.original_filename if d.original_filename is defined
+else d.get('original_filename')) or (d.filename if d.filename is defined else d.get('filename')) or ('Belge #' ~ (did or
+'')) %} {% set loc_label = (d.location_label if d.location_label is defined else d.get('location_label')) or
+(d.lokasyon_adi if d.lokasyon_adi is defined else d.get('lokasyon_adi')) or (d.location_id if d.location_id is defined
+else d.get('location_id')) %} {% set group_key = 'msa' if dtype in msa_types else ('service_contract' if dtype in
+service_contract_types else 'order_form') %} {% set group_label = 'MSA / Çerçeve' if group_key == 'msa' else ('Servis
+Sözleşmesi' if group_key == 'service_contract' else 'Sipariş Formu') %} {% set doc_ns.contract_items =
+doc_ns.contract_items + [{ "id": did, "url": doc_url, "doc_type": dtype, "group_key": group_key, "group_label":
+group_label, "filename": fname, "scope_label": "Müşteri Geneli", "badge_class": "blue", "service_id": None,
+"service_label": None, "location_label": loc_label }] %} {% else %} {% set doc_ns.company_docs = doc_ns.company_docs +
+[d] %} {% endif %} {% endfor %} {% for s in customer_services_list %} {% set sid = s.id if s.id is defined else
+s.get('id') %} {% set sname = s.servis_gosterim_adi or s.paket_adi or s.product_name or s.hizmet_turu or ('Servis #' ~
+(sid or '')) %} {% set sloc = s.lokasyon_adi or s.location_id %} {% set s_docs = s.matched_contracts if
+s.matched_contracts is defined and s.matched_contracts else (s.documents if s.documents is defined and s.documents else
+(svc_docs_map.get(sid, []) if sid is not none else [])) %} {% set per_srv_list = [] %} {% for sd in s_docs %} {% set
+sdid = sd.id if sd.id is defined else sd.get('id') %} {% set sdtype = ((sd.doc_type if sd.doc_type is defined else
+sd.get('doc_type')) or 'servis_sozlesmesi') | lower %} {% set sdoc_url = (sd.url if sd.url is defined else
+sd.get('url')) or (('/documents/' ~ sdid ~ '/file') if sdid else None) %} {% set sfname = (sd.original_filename if
+sd.original_filename is defined else sd.get('original_filename')) or (sd.filename if sd.filename is defined else
+sd.get('filename')) or ('Belge #' ~ (sdid or '')) %} {% set sloc_item = (sd.location_label if sd.location_label is
+defined else sd.get('location_label')) or (sd.lokasyon_adi if sd.lokasyon_adi is defined else sd.get('lokasyon_adi')) or
+sloc %} {% set group_key = 'msa' if sdtype in msa_types else ('service_contract' if sdtype in service_contract_types
+else 'order_form') %} {% set group_label = 'MSA / Çerçeve' if group_key == 'msa' else ('Servis Sözleşmesi' if group_key
+== 'service_contract' else 'Sipariş Formu') %} {% set entry_obj = { "id": sdid, "url": sdoc_url, "doc_type": sdtype,
+"group_key": group_key, "group_label": group_label, "filename": sfname, "scope_label": "Servis Bağlı", "badge_class":
+"muted", "service_id": sid, "service_label": sname, "location_label": sloc_item } %} {% set per_srv_list = per_srv_list
++ [entry_obj] %} {% if sdtype in contract_types %} {% set doc_ns.contract_items = doc_ns.contract_items + [entry_obj] %}
+{% endif %} {% endfor %} {% if sid is not none %} {% set _ = doc_ns.service_contract_map.update({(sid | string):
+per_srv_list}) %} {% endif %} {% endfor %}
+
 <!-- SÖZLEŞMELER, MSA VE SİPARİŞ FORMLARI (PDF / ARŞİV) -->
 <section class="panel" id="contracts-archive">
-  <div class="panel-head">
-    <h2>Sözleşmeler, MSA ve Sipariş Formları (PDF / Arşiv)</h2>
+  <div
+    class="panel-head"
+    style="display: flex; justify-content: space-between; align-items: center; flex-wrap: wrap; gap: 10px">
+    <h2>Sözleşmeler, MSA ve Sipariş Formları</h2>
+    <div id="doc-filter-bar" style="display: flex; gap: 6px; flex-wrap: wrap">
+      <button type="button" class="btn ghost sm active" data-doc-filter="all">Tümü</button>
+      <button type="button" class="btn ghost sm" data-doc-filter="msa">MSA</button>
+      <button type="button" class="btn ghost sm" data-doc-filter="service_contract">Servis Sözleşmesi</button>
+      <button type="button" class="btn ghost sm" data-doc-filter="order_form">Sipariş Formu</button>
+    </div>
   </div>
 
   <!-- MSA / ÇERÇEVE SÖZLEŞME YÜKLE FORMU -->
@@ -208,74 +292,70 @@ service_documents_by_service if service_documents_by_service is defined and serv
     style="
       display: flex;
       flex-wrap: wrap;
-      gap: 10px;
-      align-items: end;
+      gap: 12px;
+      align-items: center;
+      justify-content: space-between;
       margin-bottom: 16px;
-      padding: 12px;
-      border-radius: 8px;
-      background: rgba(128, 128, 128, 0.05);
+      padding: 12px 14px;
+      border-radius: 10px;
+      border: 1px solid rgba(128, 128, 128, 0.2);
+      background: rgba(128, 128, 128, 0.04);
     ">
     <input type="hidden" name="doc_type" value="msa" />
-    <div style="flex: 1; min-width: 220px">
-      <label for="msa-file-input" style="display: block; font-size: 0.82rem; font-weight: 600; margin-bottom: 4px">
-        MSA / Çerçeve Sözleşme Yükle
-      </label>
-      <input id="msa-file-input" type="file" name="document" accept=".pdf,.doc,.docx,.png,.jpg,.jpeg" required />
+    <div style="display: flex; flex-wrap: wrap; gap: 10px; align-items: center; flex: 1; min-width: 240px">
+      <label for="msa-file-input" class="btn ghost sm" style="margin: 0; cursor: pointer">MSA Dosyası Seç</label>
+      <input
+        id="msa-file-input"
+        type="file"
+        name="document"
+        accept=".pdf,.doc,.docx,.jpg,.jpeg,.png,application/pdf,image/*"
+        required
+        style="display: none"
+        onchange="
+          document.getElementById('msa-selected-name').textContent = this.files[0]
+            ? this.files[0].name
+            : 'Dosya seçilmedi'
+        " />
+      <span id="msa-selected-name" class="muted" style="font-size: 0.85rem">Dosya seçilmedi</span>
     </div>
-    <button type="submit" class="btn green sm">MSA / Çerçeve Sözleşme Yükle</button>
+    <button type="submit" class="btn green sm">+ MSA Yükle</button>
   </form>
 
-  {% set ns = namespace(archive_items=[]) %} {% for d in all_customer_docs %} {% set did = d.id if d.id is defined else
-  d.get('id') %} {% set dtype = (d.doc_type if d.doc_type is defined else d.get('doc_type')) or 'msa' %} {% set fname =
-  (d.original_filename if d.original_filename is defined else d.get('original_filename')) or (d.filename if d.filename
-  is defined else d.get('filename')) or ('Belge #' ~ (did or '')) %} {% set loc_label = (d.location_label if
-  d.location_label is defined else d.get('location_label')) or (d.lokasyon_adi if d.lokasyon_adi is defined else
-  d.get('lokasyon_adi')) or (d.location_id if d.location_id is defined else d.get('location_id')) %} {% set
-  ns.archive_items = ns.archive_items + [{ "id": did, "doc_type": dtype, "filename": fname, "scope_label": "Müşteri
-  Geneli (MSA / Çerçeve)", "badge_class": "blue", "service_id": None, "service_label": None, "location_label": loc_label
-  }] %} {% endfor %} {% for s in services %} {% set sid = s.id if s.id is defined else s.get('id') %} {% set sname =
-  s.servis_gosterim_adi or s.paket_adi or s.product_name or s.hizmet_turu or ('Servis #' ~ (sid or '')) %} {% set sloc =
-  s.lokasyon_adi or s.location_id %} {% set s_docs = s.documents if s.documents is defined and s.documents else
-  (svc_docs_map.get(sid, []) if sid is not None else []) %} {% for sd in s_docs %} {% set sdid = sd.id if sd.id is
-  defined else sd.get('id') %} {% set sdtype = (sd.doc_type if sd.doc_type is defined else sd.get('doc_type')) or
-  'servis_sozlesmesi' %} {% set sfname = (sd.original_filename if sd.original_filename is defined else
-  sd.get('original_filename')) or (sd.filename if sd.filename is defined else sd.get('filename')) or ('Belge #' ~ (sdid
-  or '')) %} {% set sloc_item = (sd.location_label if sd.location_label is defined else sd.get('location_label')) or
-  (sd.lokasyon_adi if sd.lokasyon_adi is defined else sd.get('lokasyon_adi')) or sloc %} {% set ns.archive_items =
-  ns.archive_items + [{ "id": sdid, "doc_type": sdtype, "filename": sfname, "scope_label": "Servis / Lokasyon Bağlı",
-  "badge_class": "muted", "service_id": sid, "service_label": sname, "location_label": sloc_item }] %} {% endfor %} {%
-  endfor %} {% if ns.archive_items %}
-  <table class="table">
+  {% if doc_ns.contract_items %}
+  <table class="table" id="contracts-table">
     <thead>
       <tr>
-        <th>Belge / Dosya</th>
-        <th>Tür</th>
+        <th>Belge</th>
+        <th>Kategori</th>
         <th>Kapsam / Bağlantı</th>
         <th style="text-align: right">İşlem</th>
       </tr>
     </thead>
     <tbody>
-      {% for item in ns.archive_items %}
-      <tr>
+      {% for item in doc_ns.contract_items %}
+      <tr data-doc-group="{{ item.group_key }}">
         <td>
-          <strong>{{ labels.get(item.doc_type, item.doc_type) }}</strong>
-          <div class="muted">{{ item.filename }}</div>
+          <strong>{{ labels.get(item.doc_type, item.group_label) }}</strong>
+          <div class="muted" style="font-size: 0.82rem">{{ item.filename }}</div>
         </td>
-        <td><span class="badge muted">{{ item.doc_type }}</span></td>
+        <td>
+          <span class="badge blue">{{ item.group_label }}</span>
+        </td>
         <td>
           <span class="badge {{ item.badge_class }}">{{ item.scope_label }}</span>
-          {% if item.service_label %}
-          <div class="muted" style="margin-top: 4px">
-            Servis: <a href="/services/{{ item.service_id }}">{{ item.service_label }}</a>
-            {% if item.location_label %} · Lokasyon: {{ item.location_label }}{% endif %}
+          {% if item.service_label or item.location_label %}
+          <div class="muted" style="font-size: 0.82rem; margin-top: 4px">
+            {% if item.service_label %} Servis: <a href="/services/{{ item.service_id }}">{{ item.service_label }}</a>
+            {% endif %} {% if item.location_label %} {% if item.service_label %} · {% endif %}Lokasyon: {{
+            item.location_label }} {% endif %}
           </div>
-          {% elif item.location_label %}
-          <div class="muted" style="margin-top: 4px">Lokasyon: {{ item.location_label }}</div>
           {% endif %}
         </td>
-        <td style="text-align: right">
-          {% if item.id %}
-          <a class="btn ghost sm" href="/documents/{{ item.id }}/file" target="_blank">Görüntüle / İndir</a>
+        <td style="text-align: right; white-space: nowrap">
+          {% if item.url or item.id %}
+          <a class="btn ghost sm" href="{{ item.url or ('/documents/' ~ item.id ~ '/file') }}" target="_blank"
+            >Görüntüle / İndir</a
+          >
           {% else %}
           <span class="muted">—</span>
           {% endif %}
@@ -285,38 +365,39 @@ service_documents_by_service if service_documents_by_service is defined and serv
     </tbody>
   </table>
   {% else %}
-  <p class="muted" style="margin: 0">Bu müşteriye ait kayıtlı MSA, sözleşme veya sipariş formu bulunmuyor.</p>
+  <p class="muted" style="margin: 0">Bu müşteriye ait kayıtlı MSA, servis sözleşmesi veya sipariş formu bulunmuyor.</p>
   {% endif %}
 </section>
 
-<!-- MÜŞTERİ DOSYALARI -->
+<!-- MÜŞTERİ DOSYALARI (ŞİRKET EVRAKLARI) -->
 <section class="panel" id="documents">
   <div class="panel-head"><h2>Müşteri Dosyaları</h2></div>
-  {% if all_customer_docs %}
+  {% if doc_ns.company_docs %}
   <table class="table">
     <thead>
       <tr>
         <th>Belge</th>
-        <th>Tür</th>
         <th style="text-align: right">İşlem</th>
       </tr>
     </thead>
     <tbody>
-      {% for doc in all_customer_docs %} {% set doc_id = doc.id if doc.id is defined else doc.get('id') %} {% set dtype
-      = doc.doc_type if doc.doc_type is defined else doc.get('doc_type') %} {% set orig_name = (doc.original_filename if
-      doc.original_filename is defined else doc.get('original_filename')) or (doc.filename if doc.filename is defined
-      else doc.get('filename')) or '' %}
+      {% for doc in doc_ns.company_docs %} {% set doc_id = doc.id if doc.id is defined else doc.get('id') %} {% set
+      dtype = (doc.doc_type if doc.doc_type is defined else doc.get('doc_type')) or '' %} {% set doc_url = (doc.url if
+      doc.url is defined else doc.get('url')) or (('/documents/' ~ doc_id ~ '/file') if doc_id else None) %} {% set
+      orig_name = (doc.original_filename if doc.original_filename is defined else doc.get('original_filename')) or
+      (doc.filename if doc.filename is defined else doc.get('filename')) or '' %}
       <tr>
         <td>
           <strong>{{ labels.get(dtype, dtype) }}</strong>
           {% if orig_name %}
-          <div class="muted">{{ orig_name }}</div>
+          <div class="muted" style="font-size: 0.82rem">{{ orig_name }}</div>
           {% endif %}
         </td>
-        <td><span class="badge muted">{{ dtype }}</span></td>
-        <td style="text-align: right">
-          {% if doc_id %}
-          <a class="btn ghost sm" href="/documents/{{ doc_id }}/file" target="_blank">Görüntüle / İndir</a>
+        <td style="text-align: right; white-space: nowrap">
+          {% if doc_url or doc_id %}
+          <a class="btn ghost sm" href="{{ doc_url or ('/documents/' ~ doc_id ~ '/file') }}" target="_blank"
+            >Görüntüle / İndir</a
+          >
           {% else %}
           <span class="muted">—</span>
           {% endif %}
@@ -326,24 +407,102 @@ service_documents_by_service if service_documents_by_service is defined and serv
     </tbody>
   </table>
   {% else %}
-  <table class="table">
-    <thead>
-      <tr>
-        <th>Belge</th>
-        <th>Tür</th>
-        <th>İşlem</th>
-      </tr>
-    </thead>
-    <tbody>
-      {% for f in files %}
-      <tr>
-        <td>{{ f.name }}</td>
-        <td><span class="badge muted">{{ f.type }}</span></td>
-        <td><span class="muted">Yüklenmemiş</span></td>
-      </tr>
-      {% endfor %}
-    </tbody>
-  </table>
+  <p class="muted" style="margin: 0">Yüklenmiş şirket evrakı bulunmuyor.</p>
   {% endif %}
 </section>
+
+<!-- SERVİS SÖZLEŞMELERİ MODALI -->
+<div
+  id="service-contracts-modal"
+  style="
+    display: none;
+    position: fixed;
+    inset: 0;
+    background: rgba(0, 0, 0, 0.45);
+    z-index: 999;
+    align-items: center;
+    justify-content: center;
+    padding: 16px;
+  "
+  onclick="if (event.target === this) closeServiceContractsModal();">
+  <div class="panel" style="max-width: 640px; width: 100%; max-height: 85vh; overflow: auto; margin: 0">
+    <div class="panel-head" style="display: flex; justify-content: space-between; align-items: center">
+      <h2 id="service-contracts-modal-title" style="margin: 0">Servis Sözleşmeleri</h2>
+      <button type="button" class="btn ghost sm" onclick="closeServiceContractsModal()">Kapat</button>
+    </div>
+    <div id="service-contracts-modal-body"></div>
+  </div>
+</div>
+
+<script id="service-contracts-data" type="application/json">
+  {{ doc_ns.service_contract_map | tojson }}
+</script>
+<script>
+  (function () {
+    const bar = document.getElementById("doc-filter-bar");
+    const table = document.getElementById("contracts-table");
+    if (bar && table) {
+      const buttons = Array.from(bar.querySelectorAll("[data-doc-filter]"));
+      const rows = Array.from(table.querySelectorAll("tbody tr[data-doc-group]"));
+
+      buttons.forEach((btn) => {
+        btn.addEventListener("click", () => {
+          const filter = btn.dataset.docFilter;
+          buttons.forEach((b) => b.classList.remove("active"));
+          btn.classList.add("active");
+          rows.forEach((row) => {
+            row.style.display = filter === "all" || row.dataset.docGroup === filter ? "" : "none";
+          });
+        });
+      });
+    }
+
+    let serviceContractsMap = {};
+    try {
+      const rawJson = document.getElementById("service-contracts-data")?.textContent || "{}";
+      serviceContractsMap = JSON.parse(rawJson);
+    } catch (_) {}
+
+    window.openServiceContractsModal = function (serviceId, serviceLabel) {
+      const modal = document.getElementById("service-contracts-modal");
+      const titleEl = document.getElementById("service-contracts-modal-title");
+      const bodyEl = document.getElementById("service-contracts-modal-body");
+      if (!modal || !titleEl || !bodyEl) return;
+
+      titleEl.textContent = `${serviceLabel || "Servis"} — Sözleşmeler & Sipariş Formları`;
+      const items = serviceContractsMap[String(serviceId)] || [];
+
+      if (!items.length) {
+        bodyEl.innerHTML =
+          '<p class="muted" style="margin: 0;">Bu servis için eşleşen sözleşme veya sipariş formu bulunmuyor.</p>';
+      } else {
+        bodyEl.innerHTML = items
+          .map((doc) => {
+            const href = doc.url || (doc.id ? `/documents/${doc.id}/file` : "#");
+            const linkHtml =
+              doc.url || doc.id
+                ? `<a class="btn ghost sm" href="${href}" target="_blank">Görüntüle / İndir</a>`
+                : '<span class="muted">—</span>';
+            return `
+              <div style="display: flex; justify-content: space-between; align-items: center; gap: 12px; padding: 10px 0; border-bottom: 1px solid rgba(128,128,128,0.15);">
+                <div>
+                  <strong>${doc.group_label || doc.doc_type}</strong>
+                  <div class="muted" style="font-size: 0.82rem;">${doc.filename || ""}</div>
+                </div>
+                <div style="white-space: nowrap;">${linkHtml}</div>
+              </div>
+            `;
+          })
+          .join("");
+      }
+
+      modal.style.display = "flex";
+    };
+
+    window.closeServiceContractsModal = function () {
+      const modal = document.getElementById("service-contracts-modal");
+      if (modal) modal.style.display = "none";
+    };
+  })();
+</script>
 {% endblock %}

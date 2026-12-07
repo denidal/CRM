@@ -2,15 +2,16 @@
 <div class="page-head">
   <div>
     <h1>Yeni Müşteri</h1>
-    </div>
+  </div>
   <a class="btn ghost" href="/customers">Liste</a>
 </div>
 
 {% if error %}
 <div class="error">{{ error }}</div>
 {% endif %}
+<div id="client-file-error" class="error" style="display: none"></div>
 
-<form id="customer-create-form" method="post" action="/customers/new" enctype="multipart/form-data" class="panel">
+<form id="customer-create-form" method="post" action="/customers/new" enctype="multipart/form-data" class="panel" novalidate>
   <h2>Temel Bilgiler</h2>
   <div class="grid-2">
     <div class="field">
@@ -130,18 +131,27 @@
 
   <div class="section-title">Zorunlu Şirket Belgeleri</div>
   <div class="grid-3">
+    {% set doc_inputs = [
+      ("vergi_levhasi", "Vergi Levhası"),
+      ("ticaret_sicil", "Ticari Sicil Gazetesi"),
+      ("imza_beyannamesi", "İmza Beyannamesi")
+    ] %}
+    {% for field_name, field_label in doc_inputs %}
     <div class="field">
-      <label>Vergi Levhası *</label>
-      <input type="file" name="vergi_levhasi" accept=".pdf,.png,.jpg,.jpeg" required />
+      <label for="doc-{{ field_name }}">{{ field_label }} *</label>
+      <input
+        id="doc-{{ field_name }}"
+        type="file"
+        name="{{ field_name }}"
+        data-doc-label="{{ field_label }}"
+        accept=".pdf,.jpg,.jpeg,.png,application/pdf,image/jpeg,image/png"
+        required
+      />
+      <div id="preview-{{ field_name }}" class="muted" style="font-size: 0.82rem; margin-top: 4px">
+        Dosya seçilmedi (PDF, JPG, PNG)
+      </div>
     </div>
-    <div class="field">
-      <label>Ticari Sicil Gazetesi *</label>
-      <input type="file" name="ticaret_sicil" accept=".pdf,.png,.jpg,.jpeg" required />
-    </div>
-    <div class="field">
-      <label>İmza Beyannamesi *</label>
-      <input type="file" name="imza_beyannamesi" accept=".pdf,.png,.jpg,.jpeg" required />
-    </div>
+    {% endfor %}
   </div>
 
   <div style="display: flex; gap: 10px; align-items: center; margin-top: 12px">
@@ -153,16 +163,86 @@
 <script>
   (function () {
     const STORAGE_KEY = "faz0_customer_create_draft_v1";
+    const ALLOWED_EXTS = [".pdf", ".jpg", ".jpeg", ".png"];
     const form = document.getElementById("customer-create-form");
+    const fileErrorBox = document.getElementById("client-file-error");
     if (!form) return;
 
-    const fields = Array.from(form.querySelectorAll("input, select, textarea")).filter(
+    form.enctype = "multipart/form-data";
+    form.setAttribute("enctype", "multipart/form-data");
+
+    const textFields = Array.from(form.querySelectorAll("input, select, textarea")).filter(
       (el) => el.name && el.type !== "file" && el.type !== "submit" && el.type !== "button"
     );
+    const fileInputs = Array.from(form.querySelectorAll('input[type="file"]'));
+
+    function formatBytes(bytes) {
+      if (!bytes && bytes !== 0) return "";
+      if (bytes < 1024) return `${bytes} B`;
+      if (bytes < 1024 * 1024) return `${(bytes / 1024).toFixed(1)} KB`;
+      return `${(bytes / (1024 * 1024)).toFixed(2)} MB`;
+    }
+
+    function showFileError(message) {
+      if (!fileErrorBox) return;
+      if (!message) {
+        fileErrorBox.style.display = "none";
+        fileErrorBox.textContent = "";
+        return;
+      }
+      fileErrorBox.textContent = message;
+      fileErrorBox.style.display = "block";
+      fileErrorBox.scrollIntoView({ behavior: "smooth", block: "nearest" });
+    }
+
+    function updateFilePreview(input) {
+      const previewEl = document.getElementById(`preview-${input.name}`);
+      const files = input.files;
+      if (!previewEl) return;
+
+      if (!files || files.length === 0) {
+        previewEl.textContent = "Dosya seçilmedi (PDF, JPG, PNG)";
+        previewEl.classList.remove("error");
+        return;
+      }
+
+      const file = files[0];
+      const lowerName = (file.name || "").toLowerCase();
+      const hasValidExt = ALLOWED_EXTS.some((ext) => lowerName.endsWith(ext));
+      const mimeInfo = file.type || "bilinmeyen tür";
+
+      if (!hasValidExt) {
+        previewEl.textContent = `Desteklenmeyen uzantı: ${file.name} (${formatBytes(file.size)})`;
+        return;
+      }
+
+      previewEl.textContent = `Seçildi: ${file.name} · ${formatBytes(file.size)} · ${mimeInfo}`;
+    }
+
+    function validateFiles() {
+      const missingOrInvalid = [];
+      for (const input of fileInputs) {
+        const label = input.dataset.docLabel || input.name;
+        const files = input.files;
+        if (!files || files.length === 0 || !files[0].name) {
+          missingOrInvalid.push(`${label} dosyası seçilmelidir.`);
+          continue;
+        }
+        const file = files[0];
+        const lowerName = (file.name || "").toLowerCase();
+        const hasValidExt = ALLOWED_EXTS.some((ext) => lowerName.endsWith(ext));
+        if (!hasValidExt) {
+          missingOrInvalid.push(`${label} için yalnızca PDF, JPG veya PNG dosyası seçin (${file.name}).`);
+        } else if (file.size === 0) {
+          missingOrInvalid.push(`${label} dosyası boş olamaz (${file.name}).`);
+        }
+      }
+      return missingOrInvalid;
+    }
 
     function saveDraft() {
       const snapshot = {};
-      for (const el of fields) {
+      for (const el of textFields) {
         snapshot[el.name] = el.value;
       }
       try {
@@ -175,10 +255,9 @@
         const raw = sessionStorage.getItem(STORAGE_KEY);
         if (!raw) return;
         const snapshot = JSON.parse(raw);
-        for (const el of fields) {
+        for (const el of textFields) {
           if (Object.prototype.hasOwnProperty.call(snapshot, el.name)) {
             const savedVal = snapshot[el.name];
-            // Sunucudan gelen değer boşsa ve taslakta doluysa geri yükle
             if (!el.value && savedVal) {
               el.value = savedVal;
             }
@@ -192,16 +271,44 @@
         sessionStorage.removeItem(STORAGE_KEY);
       } catch (_) {}
       form.reset();
+      showFileError("");
+      for (const input of fileInputs) {
+        updateFilePreview(input);
+      }
     };
 
     restoreDraft();
 
-    for (const el of fields) {
+    for (const el of textFields) {
       el.addEventListener("input", saveDraft);
       el.addEventListener("change", saveDraft);
     }
 
-    form.addEventListener("submit", saveDraft);
+    for (const input of fileInputs) {
+      updateFilePreview(input);
+      input.addEventListener("change", () => {
+        showFileError("");
+        updateFilePreview(input);
+      });
+    }
+
+    form.addEventListener("submit", (event) => {
+      form.enctype = "multipart/form-data";
+      const fileErrors = validateFiles();
+      if (fileErrors.length > 0) {
+        event.preventDefault();
+        showFileError(fileErrors.join(" "));
+        return;
+      }
+
+      if (!form.reportValidity()) {
+        event.preventDefault();
+        return;
+      }
+
+      showFileError("");
+      saveDraft();
+    });
   })();
 </script>
 {% endblock %}

@@ -880,8 +880,8 @@
 
     if (aUcuInput) aUcuInput.dataset.manual = "";
     window.syncAUcuFromInputs();
+    refreshRelatedServiceOptions();
   };
-
   window.onL1ServiceChange = function () {
     const l1Sel = document.getElementById("l1_servis_adi");
     const billingSel = document.getElementById("billing_frequency");

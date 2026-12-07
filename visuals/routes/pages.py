@@ -1,4 +1,5 @@
 from __future__ import annotations
+from data.models.customer_document import CustomerDocument, REQUIRED_CUSTOMER_DOCS
 
 import os
 from datetime import date
@@ -105,6 +106,8 @@ def _to_try(fiyat, para_birimi: str | None, rate: float) -> float:
     if cur in {"USD", "$", "US$"}:
         return amount * rate
     return amount
+
+
 def _load_customer_and_service_documents(
     db: Session,
     customer_id: int,
@@ -115,53 +118,52 @@ def _load_customer_and_service_documents(
         int(sid): [] for sid in (service_ids or [])
     }
 
-    try:
-        from data.models.document import CustomerDocument  # type: ignore[import-not-found]
+    from data.models.customer_document import CustomerDocument
 
-        rows = (
-            db.execute(
-                select(CustomerDocument)
-                .where(CustomerDocument.customer_id == customer_id)
-                .order_by(CustomerDocument.id.desc())
-            )
-            .scalars()
-            .all()
+    rows = (
+        db.execute(
+            select(CustomerDocument)
+            .where(CustomerDocument.customer_id == customer_id)
+            .order_by(CustomerDocument.id.desc())
         )
-        for row in rows:
-            doc_id = getattr(row, "id", None)
-            doc_type = (getattr(row, "doc_type", None) or "").strip().lower()
-            scope = (getattr(row, "scope", None) or "").strip().lower()
-            svc_id = getattr(row, "service_sale_id", None)
-            loc_id = getattr(row, "location_id", None)
-            filename = (
-                getattr(row, "original_filename", None)
-                or getattr(row, "filename", None)
-                or f"Doküman #{doc_id}"
-            )
-            url = getattr(row, "url", None) or getattr(row, "file_url", None) or (
-                f"/documents/{doc_id}/download" if doc_id is not None else None
-            )
-            item: dict[str, object] = {
-                "id": doc_id,
-                "customer_id": customer_id,
-                "service_sale_id": svc_id,
-                "location_id": loc_id,
-                "scope": scope or ("service" if svc_id else "customer"),
-                "doc_type": doc_type,
-                "filename": filename,
-                "url": url,
-                "created_at": getattr(row, "created_at", None),
-            }
-            if svc_id is not None or scope == "service":
-                if svc_id is not None:
-                    service_docs_by_id.setdefault(int(svc_id), []).append(item)
-            else:
-                customer_docs.append(item)
-    except Exception:
-        pass
+        .scalars()
+        .all()
+    )
+    for row in rows:
+        doc_id = getattr(row, "id", None)
+        doc_type = (getattr(row, "doc_type", None) or "").strip().lower()
+        scope = (getattr(row, "scope", None) or "").strip().lower()
+        svc_id = getattr(row, "service_sale_id", None)
+        loc_id = getattr(row, "location_id", None)
+        filename = (
+            getattr(row, "original_filename", None)
+            or getattr(row, "filename", None)
+            or f"Doküman #{doc_id}"
+        )
+        url = (
+            getattr(row, "url", None)
+            or getattr(row, "file_url", None)
+            or (f"/documents/{doc_id}/file" if doc_id is not None else None)
+        )
+        item: dict[str, object] = {
+            "id": doc_id,
+            "customer_id": customer_id,
+            "service_sale_id": svc_id,
+            "location_id": loc_id,
+            "scope": scope or ("service" if svc_id else "customer"),
+            "doc_type": doc_type,
+            "filename": filename,
+            "original_filename": filename,
+            "url": url,
+            "created_at": getattr(row, "uploaded_at", None) or getattr(row, "created_at", None),
+        }
+        if svc_id is not None or scope == "service":
+            if svc_id is not None:
+                service_docs_by_id.setdefault(int(svc_id), []).append(item)
+        else:
+            customer_docs.append(item)
 
     return customer_docs, service_docs_by_id
-
 
 def _build_customer_service_tree(
     db: Session,
@@ -850,7 +852,6 @@ def favicon():
 from fastapi import Depends, File, Form, Request, UploadFile
 from system.services.document_upload import save_uploaded_document
 
-
 @router.post("/servisler/new")
 async def servis_create(
     request: Request,
@@ -898,7 +899,7 @@ async def servis_create(
     db: Session = Depends(get_db),
 ):
     from data.models.customer_address import CustomerAddress
-    from data.models.service_sale import COMMITMENT_OPTIONS, SERVICE_STATUSES
+    from data.models.service_sale import COMMITMENT_OPTIONS, SERVICE_STATUSES, ServiceSale
     from system.domain.service_hierarchy import normalize_service_type
     from system.services.finance_service import FinanceService
 
@@ -968,6 +969,10 @@ async def servis_create(
         }
 
         sale = ServiceSaleService(db).add_service(customer_id, payload)
+        if parsed_is_related and parsed_related_id is not None:
+            prior_sale = db.get(ServiceSale, parsed_related_id)
+            if prior_sale is not None and prior_sale.customer_id == customer_id:
+                sale.mark_related_with(prior_sale)
 
         await save_uploaded_document(
             db,
@@ -1085,6 +1090,23 @@ async def servis_create(
             )
 
         customer_services = svc_sales.list_for_customer(customer_id)
+        services_by_location: dict[str, list[dict[str, object]]] = {}
+        for svc in customer_services:
+            sloc_id = getattr(svc, "location_id", None)
+            if sloc_id is None:
+                continue
+            sid = getattr(svc, "id", None)
+            sname = (
+                getattr(svc, "servis_gosterim_adi", None)
+                or getattr(svc, "paket_adi", None)
+                or getattr(svc, "l1_servis_adi", None)
+                or getattr(svc, "service_type", None)
+                or f"Servis #{sid}"
+            )
+            sstatus = getattr(svc, "status", None) or ""
+            label = f"#{sid} — {sname}" + (f" ({sstatus})" if sstatus else "")
+            services_by_location.setdefault(str(sloc_id), []).append({"id": sid, "label": label})
+
         existing_location_services = (
             [
                 svc
@@ -1103,6 +1125,7 @@ async def servis_create(
                 "locations": locations,
                 "customer_locations": customer_locations,
                 "existing_location_services": existing_location_services,
+                "services_by_location": services_by_location,
                 "pops": PopRepository(db).list(only_active=True),
                 "products": products,
                 "prices": saved_prices,
@@ -1115,77 +1138,7 @@ async def servis_create(
                 "title": "Yeni Servis",
             },
             status_code=400,
-        )  
-
-
-
-@router.post("/servisler/new", response_class=HTMLResponse)
-def servis_new_submit(
-    request: Request,
-    customer_id: int = Form(...),
-    location_id: str = Form(default=""),
-    lokasyon_adi: str = Form(default=""),
-    lokasyon_il: str = Form(default=""),
-    lokasyon_ilce: str = Form(default=""),
-    lokasyon_adres: str = Form(default=""),
-    l1_servis_adi: str = Form(default=""),
-    billing_frequency: str = Form(default=""),
-    durum: str = Form(default=""),
-    servis_gosterim_adi: str = Form(default=""),
-    a_ucu: str = Form(default=""),
-    b_ucu: str = Form(default=""),
-    service_type: str = Form(default="metro"),
-    product_id: str = Form(default=""),
-    taahhut_suresi: str = Form(default="taahhutsuz"),
-    product_name: str = Form(default=""),
-    internet_hiz: str = Form(default=""),
-    unit_price: str = Form(default=""),
-    quantity: int = Form(default=1),
-    start_date: str = Form(default=""),
-    end_date: str = Form(default=""),
-    acc_mnger: str = Form(default=""),
-    sales_channel: str = Form(default=""),
-    provider_code: str = Form(default=""),
-    pop_id: str = Form(default=""),
-    p2p_circuit_info: str = Form(default=""),
-    p2p_circuit_type: str = Form(default=""),
-    install_switch: str = Form(default=""),
-    install_vlan: str = Form(default=""),
-    install_port: str = Form(default=""),
-    equipment_ownership: str = Form(default=""),
-    assigned_ip: str = Form(default=""),
-    db: Session = Depends(get_db),
-):
-    ...
-    payload = {
-        "location_id": int(location_id) if location_id and location_id.isdigit() else None,
-        "lokasyon_adi": lokasyon_adi,
-        "lokasyon_il": lokasyon_il,
-        "lokasyon_ilce": lokasyon_ilce,
-        "lokasyon_adres": lokasyon_adres,
-        "l1_servis_adi": l1_servis_adi,
-        "billing_frequency": billing_frequency,
-        "durum": durum,
-        "servis_gosterim_adi": servis_gosterim_adi or product_name,
-        "a_ucu": a_ucu,
-        "b_ucu": b_ucu,
-        "service_type": service_type,
-        "internet_hiz": internet_hiz,
-        "taahhut_suresi": taahhut_suresi,
-        "fiyat": unit_price,
-        "sozlesme_baslangic_tarihi": start_date,
-        "sozlesme_bitis_tarihi": end_date,
-        "acc_mnger": acc_mnger,
-        "sales_channel": sales_channel,
-        "provider_code": provider_code,
-        "pop_id": int(pop_id) if pop_id and pop_id.isdigit() else None,
-        "switch_name": install_switch,
-        "vlan_id": install_vlan,
-        "port_id": install_port,
-        "equipment_ownership": equipment_ownership,
-        "assigned_ip": assigned_ip,
-    }
-
+        )
     
 from fastapi import Depends, File, Form, Request, UploadFile
 
@@ -1200,7 +1153,13 @@ def customer_create_form(request: Request):
     return templates.TemplateResponse(
         request,
         "customers/create.html",
-        {"title": "Yeni Müşteri", "error": None, "musteri_tipleri": MUSTERI_TIPLERI},
+        {
+            "title": "Yeni Müşteri",
+            "error": None,
+            "musteri_tipleri": MUSTERI_TIPLERI,
+            "required_docs": REQUIRED_CUSTOMER_DOCS,
+            "form_data": {},
+        },
     )
 
 def _load_customer_locations(
@@ -1275,7 +1234,10 @@ async def customer_create_submit(
     raw = await request.form()
     form: dict[str, str] = {}
     uploaded_files: dict[str, dict] = {}
-    doc_keys = {"vergi_levhasi", "ticaret_sicil", "imza_beyannamesi"}
+    doc_keys = {
+        item[0] if isinstance(item, (tuple, list)) else str(item)
+        for item in REQUIRED_CUSTOMER_DOCS
+    }
 
     for key, val in raw.items():
         if key in doc_keys:
@@ -1321,7 +1283,7 @@ async def customer_create_submit(
             },
             status_code=400,
         )
-
+    
 @router.get("/customers/{customer_id}", response_class=HTMLResponse)
 def customer_detail(request: Request, customer_id: int, db: Session = Depends(get_db)):
     svc = CustomerService(db)
