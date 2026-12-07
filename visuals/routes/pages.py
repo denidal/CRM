@@ -444,13 +444,29 @@ def servis_new_form(
     )
 
 
+from fastapi.responses import FileResponse
+
+@router.get("/documents/{doc_id}/file")
+def download_customer_document(doc_id: int, db: Session = Depends(get_db)):
+    doc = db.get(CustomerDocument, doc_id)
+    if not doc:
+        return HTMLResponse("Belge bulunamadı", status_code=404)
+    path = Path(doc.stored_path)
+    if not path.exists():
+        return HTMLResponse("Dosya diskte bulunamadı", status_code=404)
+    return FileResponse(path=path, filename=doc.original_filename, media_type=doc.content_type or "application/octet-stream")
+
     
 @router.get("/favicon.ico", include_in_schema=False)
 def favicon():
     return Response(status_code=204)
 
+from fastapi import Depends, File, Form, Request, UploadFile
+from system.services.document_upload import save_uploaded_document
+
+
 @router.post("/servisler/new")
-def servis_create(
+async def servis_create(
     request: Request,
     customer_id: int = Form(...),
     product_id: str = Form(""),
@@ -472,8 +488,19 @@ def servis_create(
     start_date: str = Form(""),
     end_date: str = Form(""),
     durum: str = Form("teklif"),
+    acc_mnger: str = Form(""),
+    sales_channel: str = Form(""),
+    provider_code: str = Form(""),
+    equipment_ownership: str = Form(""),
     pop_id: str = Form(""),
+    switch_name: str = Form(""),
+    vlan_id: str = Form(""),
+    port_id: str = Form(""),
+    assigned_ip: str = Form(""),
     radius_username: str = Form(""),
+    hat_no: str = Form(""),
+    siparis_formu: UploadFile | None = File(None),
+    servis_sozlesmesi: UploadFile | None = File(None),
     db: Session = Depends(get_db),
 ):
     from data.models.service_sale import COMMITMENT_OPTIONS, SERVICE_STATUSES
@@ -490,7 +517,9 @@ def servis_create(
             else float(str(unit_price).replace(",", "."))
         )
         clean_qty = float(quantity or 1)
-        resolved_name = (servis_gosterim_adi or product_name or internet_hiz or l1_servis_adi or "").strip()
+        resolved_name = (
+            servis_gosterim_adi or product_name or internet_hiz or l1_servis_adi or ""
+        ).strip()
 
         payload = {
             "product_id": int(product_id) if product_id.isdigit() else None,
@@ -514,10 +543,38 @@ def servis_create(
             "status": durum or "teklif",
             "contract_durum": durum or "teklif",
             "pop_id": int(pop_id) if pop_id.isdigit() else None,
-            "radius_username": radius_username.strip() or None,
+            "radius_username": radius_username.strip() or None,"acc_mnger": acc_mnger.strip() or None,
+            "sales_channel": sales_channel.strip() or None,
+            "provider_code": provider_code.strip() or None,
+            "equipment_ownership": equipment_ownership.strip() or None,
+            "switch_name": switch_name.strip() or None,
+            "vlan_id": vlan_id.strip() or None,
+            "port_id": port_id.strip() or None,
+            "assigned_ip": assigned_ip.strip() or None,
+            "hat_no": hat_no.strip() or None,
         }
 
-        ServiceSaleService(db).add_service(customer_id, payload)
+        sale = ServiceSaleService(db).add_service(customer_id, payload)
+
+        await save_uploaded_document(
+            db,
+            upload=siparis_formu,
+            customer_id=customer_id,
+            doc_type="siparis_formu",
+            scope="service",
+            service_sale_id=sale.id,
+            location_id=sale.location_id,
+        )
+        await save_uploaded_document(
+            db,
+            upload=servis_sozlesmesi,
+            customer_id=customer_id,
+            doc_type="servis_sozlesmesi",
+            scope="service",
+            service_sale_id=sale.id,
+            location_id=sale.location_id,
+        )
+        db.commit()
         return RedirectResponse("/servisler", status_code=303)
     except ValueError as exc:
         db.rollback()
@@ -550,6 +607,76 @@ def servis_create(
             },
             status_code=400,
         )
+
+@router.post("/servisler/new", response_class=HTMLResponse)
+def servis_new_submit(
+    request: Request,
+    customer_id: int = Form(...),
+    location_id: str = Form(default=""),
+    lokasyon_adi: str = Form(default=""),
+    lokasyon_il: str = Form(default=""),
+    lokasyon_ilce: str = Form(default=""),
+    lokasyon_adres: str = Form(default=""),
+    l1_servis_adi: str = Form(default=""),
+    billing_frequency: str = Form(default=""),
+    durum: str = Form(default=""),
+    servis_gosterim_adi: str = Form(default=""),
+    a_ucu: str = Form(default=""),
+    b_ucu: str = Form(default=""),
+    service_type: str = Form(default="metro"),
+    product_id: str = Form(default=""),
+    taahhut_suresi: str = Form(default="taahhutsuz"),
+    product_name: str = Form(default=""),
+    internet_hiz: str = Form(default=""),
+    unit_price: str = Form(default=""),
+    quantity: int = Form(default=1),
+    start_date: str = Form(default=""),
+    end_date: str = Form(default=""),
+    acc_mnger: str = Form(default=""),
+    sales_channel: str = Form(default=""),
+    provider_code: str = Form(default=""),
+    pop_id: str = Form(default=""),
+    p2p_circuit_info: str = Form(default=""),
+    p2p_circuit_type: str = Form(default=""),
+    install_switch: str = Form(default=""),
+    install_vlan: str = Form(default=""),
+    install_port: str = Form(default=""),
+    equipment_ownership: str = Form(default=""),
+    assigned_ip: str = Form(default=""),
+    db: Session = Depends(get_db),
+):
+    ...
+    payload = {
+        "location_id": int(location_id) if location_id and location_id.isdigit() else None,
+        "lokasyon_adi": lokasyon_adi,
+        "lokasyon_il": lokasyon_il,
+        "lokasyon_ilce": lokasyon_ilce,
+        "lokasyon_adres": lokasyon_adres,
+        "l1_servis_adi": l1_servis_adi,
+        "billing_frequency": billing_frequency,
+        "durum": durum,
+        "servis_gosterim_adi": servis_gosterim_adi or product_name,
+        "a_ucu": a_ucu,
+        "b_ucu": b_ucu,
+        "service_type": service_type,
+        "internet_hiz": internet_hiz,
+        "taahhut_suresi": taahhut_suresi,
+        "fiyat": unit_price,
+        "sozlesme_baslangic_tarihi": start_date,
+        "sozlesme_bitis_tarihi": end_date,
+        "acc_mnger": acc_mnger,
+        "sales_channel": sales_channel,
+        "provider_code": provider_code,
+        "pop_id": int(pop_id) if pop_id and pop_id.isdigit() else None,
+        "switch_name": install_switch,
+        "vlan_id": install_vlan,
+        "port_id": install_port,
+        "equipment_ownership": equipment_ownership,
+        "assigned_ip": assigned_ip,
+    }
+
+    
+from fastapi import Depends, File, Form, Request, UploadFile
 
 @router.post("/customers/{customer_id}/archive")
 def customer_archive(customer_id: int, db: Session = Depends(get_db)):

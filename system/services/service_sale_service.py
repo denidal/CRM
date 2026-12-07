@@ -265,6 +265,15 @@ class ServiceSaleService:
             ),
             "sozlesme_bitis_tarihi": _to_date(payload.get("sozlesme_bitis_tarihi")),
             "contract_durum": chosen_status,
+            # Account / Commercial / Network — add these here
+            "acc_mnger": (payload.get("acc_mnger") or "").strip() or None,
+            "sales_channel": (payload.get("sales_channel") or "").strip() or None,
+            "provider_code": (payload.get("provider_code") or "").strip() or None,
+            "equipment_ownership": (payload.get("equipment_ownership") or "").strip() or None,
+            "switch_name": (payload.get("switch_name") or "").strip() or None,
+            "vlan_id": (payload.get("vlan_id") or "").strip() or None,
+            "port_id": (payload.get("port_id") or "").strip() or None,
+            "assigned_ip": (payload.get("assigned_ip") or "").strip() or None,
             # Technical — optional
             "pop_id": payload.get("pop_id"),
             "radius_username": payload.get("radius_username"),
@@ -273,7 +282,7 @@ class ServiceSaleService:
             "abone_baslangic": _to_date(payload.get("abone_baslangic")),
             "abone_bitis": _to_date(payload.get("abone_bitis")),
         }
-
+        
         if service_type == "hotspot" and not data["sozlesme_bitis_tarihi"]:
             start = data["sozlesme_baslangic_tarihi"] or date.today()
             years = 3

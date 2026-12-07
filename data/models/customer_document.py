@@ -1,23 +1,29 @@
-"""CustomerDocument — uploaded company documents for Faz 0 domestic customers."""
-
-from __future__ import annotations
-
-from datetime import datetime
-from typing import TYPE_CHECKING, Optional
-
+# data/models/customer_document.py
 from sqlalchemy import DateTime, ForeignKey, Integer, String, func
 from sqlalchemy.orm import Mapped, mapped_column, relationship
-
+from typing import TYPE_CHECKING, Optional
+from datetime import datetime
 from data.config.db import Base
 
 if TYPE_CHECKING:
     from data.models.customer import Customer
+    from data.models.service_sale import ServiceSale, ServiceLocation
 
 
 REQUIRED_CUSTOMER_DOCS: list[tuple[str, str]] = [
     ("vergi_levhasi", "Vergi Levhası"),
     ("ticaret_sicil", "Ticari Sicil Gazetesi"),
     ("imza_beyannamesi", "İmza Beyannamesi"),
+]
+
+SERVICE_DOC_TYPES: list[tuple[str, str]] = [
+    ("siparis_formu", "Sipariş Formu"),
+    ("servis_sozlesmesi", "Servis Sözleşmesi"),
+]
+
+CUSTOMER_MASTER_DOC_TYPES: list[tuple[str, str]] = [
+    ("msa", "MSA (Master Sözleşme)"),
+    ("genel_sozlesme", "Genel Sözleşme"),
 ]
 
 
@@ -28,6 +34,13 @@ class CustomerDocument(Base):
     customer_id: Mapped[int] = mapped_column(
         Integer, ForeignKey("customers.id", ondelete="CASCADE"), nullable=False, index=True
     )
+    service_sale_id: Mapped[Optional[int]] = mapped_column(
+        Integer, ForeignKey("service_sales.id", ondelete="CASCADE"), nullable=True, index=True
+    )
+    location_id: Mapped[Optional[int]] = mapped_column(
+        Integer, ForeignKey("service_locations.id", ondelete="SET NULL"), nullable=True, index=True
+    )
+    scope: Mapped[str] = mapped_column(String(20), nullable=False, default="customer", index=True)  # "customer" | "service"
     doc_type: Mapped[str] = mapped_column(String(50), nullable=False, index=True)
     original_filename: Mapped[str] = mapped_column(String(255), nullable=False)
     stored_path: Mapped[str] = mapped_column(String(500), nullable=False)
@@ -38,3 +51,5 @@ class CustomerDocument(Base):
     )
 
     customer: Mapped["Customer"] = relationship("Customer", back_populates="documents")
+    service_sale: Mapped[Optional["ServiceSale"]] = relationship("ServiceSale")
+    location: Mapped[Optional["ServiceLocation"]] = relationship("ServiceLocation")

@@ -65,6 +65,7 @@
   action="/servisler/new"
   id="service_form"
   class="panel"
+  enctype="multipart/form-data"
   style="max-width: 880px"
   data-catalog-prices="{{ (prices or {}) | tojson | e }}">
   <!-- 1. MÜŞTERİ VE LOKASYON -->
@@ -415,6 +416,7 @@
       <input name="start_date" type="date" value="{{ today or '' }}" />
     </div>
   </div>
+  
 
   <div id="money_summary" class="price-summary">Katalog Kaynağı: — | Birim Fiyat: 0,00 TL × 1 = Toplam: 0,00 TL</div>
 
@@ -423,10 +425,20 @@
     <input name="end_date" type="date" />
   </div>
 
-  <!-- 7. ACCMNGER & KURULUM (TEK SEFERLİK KALEMLERDE GİZLENİR) -->
+  <!-- 7. ACCMNGER & KURULUM -->
   <div id="accmnger_install_section" class="sub-panel">
     <h3 style="margin: 0 0 10px 0">AccMnger ve Kurulum Bilgileri</h3>
     <div class="grid-3">
+      <div class="field">
+        <label>AccMnger</label>
+        <input type="text" name="acc_mnger" id="acc_mnger" placeholder="Account Manager adı soyadı" />
+      </div>
+
+      <div class="field">
+        <label>Satış Kanalı</label>
+        <input type="text" name="sales_channel" id="sales_channel" placeholder="Direkt Satış, partner adı vb." />
+      </div>
+
       <div class="field">
         <label>Sağlayıcı</label>
         <select name="provider_code" id="provider_code">
@@ -437,12 +449,9 @@
           <option value="TNET">TNET</option>
         </select>
       </div>
+    </div>
 
-      <div class="field">
-        <label>Satış Kanalı / Account Manager</label>
-        <input type="text" name="sales_channel" id="sales_channel" placeholder="AccMnger adı soyadı, partner adı" />
-      </div>
-
+    <div class="grid-2" id="install_network_wrap" style="margin-top: 8px">
       <div class="field" id="pop_wrap">
         <label>POP</label>
         <select name="pop_id" id="pop_id">
@@ -454,52 +463,26 @@
           <option value="POP2">POP2</option>
         </select>
       </div>
-    </div>
 
-    <div id="p2p_extra_fields" class="grid-2" style="display: none; margin-top: 8px">
-      <div class="field" id="p2p_circuit_detail_wrap">
-        <label>P2P Devre Bilgisi (ME IF)</label>
-        <input type="text" name="p2p_circuit_info" id="p2p_circuit_info" placeholder="P2P devre detayları" />
+  <!-- 8. SİPARİŞ FORMU VE SERVİS SÖZLEŞMESİ -->
+  <div class="sub-panel">
+    <h3 style="margin: 0 0 10px 0">Sipariş Formu ve Servis Sözleşmesi (PDF / Word)</h3>
+    <div class="grid-2">
+      <div class="field" style="margin-bottom: 0">
+        <label>Sipariş Formu</label>
+        <input
+          type="file"
+          name="siparis_formu"
+          id="siparis_formu"
+          accept=".pdf,.doc,.docx,application/pdf,application/msword,application/vnd.openxmlformats-officedocument.wordprocessingml.document" />
       </div>
-      <div class="field" id="p2p_circuit_type_wrap" style="display: none">
-        <label>Devre Tipi (P2P Kapasite)</label>
-        <select name="p2p_circuit_type" id="p2p_circuit_type">
-          <option value="">— Seçin —</option>
-          <option value="Şehiriçi">Şehiriçi</option>
-          <option value="Şehirlerarası">Şehirlerarası</option>
-        </select>
-      </div>
-    </div>
-
-    <h3 style="margin: 14px 0 10px 0">Kurulum (Installation) Alanları</h3>
-    <div class="grid-3">
-      <div class="field">
-        <label>Switch (Marka / Model)</label>
-        <input type="text" name="install_switch" id="install_switch" placeholder="Switch marka / model" />
-      </div>
-      <div class="field">
-        <label>VLAN Bilgisi</label>
-        <input type="text" name="install_vlan" id="install_vlan" placeholder="VLAN" />
-      </div>
-      <div class="field">
-        <label>Port Bilgisi</label>
-        <input type="text" name="install_port" id="install_port" placeholder="Port" />
-      </div>
-    </div>
-
-    <div class="grid-2" style="margin-top: 8px">
-      <div class="field">
-        <label>Ekipman Sahipliği</label>
-        <select name="equipment_ownership" id="equipment_ownership">
-          <option value="">— Seçin —</option>
-          <option value="Sağlayıcı">Sağlayıcı</option>
-          <option value="Müşteri">Müşteri</option>
-          <option value="Interfiber">Interfiber</option>
-        </select>
-      </div>
-      <div class="field">
-        <label>IP Adresi / Havuz Seçimi</label>
-        <input type="text" name="assigned_ip" id="assigned_ip" placeholder="Boş IP havuzundan seçilen IP" />
+      <div class="field" style="margin-bottom: 0">
+        <label>Servis Sözleşmesi</label>
+        <input
+          type="file"
+          name="servis_sozlesmesi"
+          id="servis_sozlesmesi"
+          accept=".pdf,.doc,.docx,application/pdf,application/msword,application/vnd.openxmlformats-officedocument.wordprocessingml.document" />
       </div>
     </div>
   </div>
@@ -734,7 +717,6 @@
     window.syncAUcuFromInputs();
   };
 
-
   window.onL1ServiceChange = function () {
     const l1Sel = document.getElementById("l1_servis_adi");
     const billingSel = document.getElementById("billing_frequency");
@@ -770,7 +752,6 @@
     const isOneTime = source === "one_time";
     if (extraBox) extraBox.style.display = isOneTime ? "none" : "block";
 
-    // Add-on visibility based on L1 service group
     if (addonsBox) {
       if (isOneTime) {
         addonsBox.style.display = "none";
