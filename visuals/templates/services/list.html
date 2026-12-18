@@ -10,9 +10,11 @@
   <div class="toolbar" style="margin: 0">
     {% if customer %}
     <a class="btn green" href="/servisler/new?customer_id={{ customer.id }}">+ Yeni Servis</a>
+    <a class="btn" href="/servisler/export">Servisler Excel (.xlsx)</a>
     <a class="btn ghost" href="/customers/{{ customer.id }}">Müşteri Kartı</a>
     {% else %}
     <a class="btn green" href="/servisler/new">+ Yeni Servis</a>
+    <a class="btn" href="/servisler/export">Servisler Excel (.xlsx)</a>
     {% endif %}
     <a class="btn ghost" href="/servisler">Tüm Servisler</a>
   </div>

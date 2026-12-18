@@ -1,0 +1,211 @@
+{% extends "base.html" %} {% block content %}
+<div class="page-head">
+  <div>
+    <h1>Yönetim</h1>
+    <div class="page-meta">Havuz, hesap yöneticisi, partner, tedarikçi ve POP</div>
+  </div>
+</div>
+
+{% if error %}
+<div class="error">{{ error }}</div>
+{% endif %}
+
+<div class="pill-tabs admin-tabs" id="admin-tabs">
+  <button type="button" class="pill-tab active" data-tab="ip">IP Havuzu</button>
+  <button type="button" class="pill-tab" data-tab="account_manager">Account Managers</button>
+  <button type="button" class="pill-tab" data-tab="partner">Partners</button>
+  <button type="button" class="pill-tab" data-tab="provider">Tedarikçiler</button>
+  <button type="button" class="pill-tab" data-tab="pop">POP'lar</button>
+</div>
+
+<section class="panel admin-panel" data-panel="account_manager">
+  <h2>Hesap Yöneticileri</h2>
+  {% for row in account_managers or [] %}
+  <form method="post" action="/admin/masters" class="grid-3" style="margin-bottom: 8px">
+    <input type="hidden" name="kind" value="account_manager" />
+    <input type="hidden" name="record_id" value="{{ row.id }}" />
+    <input name="full_name" value="{{ row.full_name }}" required />
+    <input name="email" value="{{ row.email or '' }}" placeholder="E-posta" />
+    <label><input type="checkbox" name="active" {% if row.active %}checked{% endif %} /> Aktif</label>
+    <button class="btn ghost sm" type="submit">Kaydet</button>
+  </form>
+  {% else %}
+  <p class="muted">Kayıt yok.</p>
+  {% endfor %}
+  <form method="post" action="/admin/masters" class="grid-3">
+    <input type="hidden" name="kind" value="account_manager" />
+    <input name="full_name" placeholder="Yeni hesap yöneticisi" required />
+    <input name="email" placeholder="E-posta" />
+    <label><input type="checkbox" name="active" checked /> Aktif</label>
+    <button class="btn green sm" type="submit">Ekle</button>
+  </form>
+</section>
+
+<section class="panel admin-panel" data-panel="partner">
+  <h2>Partnerler</h2>
+  {% for row in partners or [] %}
+  <form method="post" action="/admin/masters" class="grid-3" style="margin-bottom: 8px">
+    <input type="hidden" name="kind" value="partner" />
+    <input type="hidden" name="record_id" value="{{ row.id }}" />
+    <input name="name" value="{{ row.name }}" required />
+    <label><input type="checkbox" name="active" {% if row.active %}checked{% endif %} /> Aktif</label>
+    <button class="btn ghost sm" type="submit">Kaydet</button>
+  </form>
+  {% else %}
+  <p class="muted">Kayıt yok.</p>
+  {% endfor %}
+  <form method="post" action="/admin/masters" class="grid-3">
+    <input type="hidden" name="kind" value="partner" />
+    <input name="name" placeholder="Yeni partner" required />
+    <label><input type="checkbox" name="active" checked /> Aktif</label>
+    <button class="btn green sm" type="submit">Ekle</button>
+  </form>
+</section>
+
+<section class="panel admin-panel" data-panel="provider">
+  <h2>Tedarikçiler</h2>
+  {% for row in providers or [] %}
+  <form method="post" action="/admin/masters" class="grid-3" style="margin-bottom: 8px">
+    <input type="hidden" name="kind" value="provider" />
+    <input type="hidden" name="record_id" value="{{ row.id }}" />
+    <input name="code" value="{{ row.code }}" required />
+    <input name="name" value="{{ row.name }}" required />
+    <label><input type="checkbox" name="active" {% if row.active %}checked{% endif %} /> Aktif</label>
+    <button class="btn ghost sm" type="submit">Kaydet</button>
+  </form>
+  {% else %}
+  <p class="muted">Kayıt yok.</p>
+  {% endfor %}
+  <form method="post" action="/admin/masters" class="grid-3">
+    <input type="hidden" name="kind" value="provider" />
+    <input name="code" placeholder="Kod" required />
+    <input name="name" placeholder="Şirket adı" required />
+    <label><input type="checkbox" name="active" checked /> Aktif</label>
+    <button class="btn green sm" type="submit">Ekle</button>
+  </form>
+</section>
+
+<section class="panel admin-panel" data-panel="pop">
+  <h2>POP</h2>
+  {% for row in pops or [] %}
+  <form method="post" action="/admin/masters" class="grid-3" style="margin-bottom: 8px">
+    <input type="hidden" name="kind" value="pop" />
+    <input type="hidden" name="record_id" value="{{ row.id }}" />
+    <input name="pop_kodu" value="{{ row.pop_kodu }}" required />
+    <input name="pop_adi" value="{{ row.pop_adi }}" required />
+    <input name="il" value="{{ row.il or '' }}" placeholder="İl" />
+    <input name="durum" value="{{ row.durum or 'aktif' }}" />
+    <button class="btn ghost sm" type="submit">Kaydet</button>
+  </form>
+  {% else %}
+  <p class="muted">Kayıt yok.</p>
+  {% endfor %}
+  <form method="post" action="/admin/masters" class="grid-3">
+    <input type="hidden" name="kind" value="pop" />
+    <input name="pop_kodu" placeholder="POP kodu" required />
+    <input name="pop_adi" placeholder="POP adı" required />
+    <input name="il" placeholder="İl" />
+    <input type="hidden" name="durum" value="aktif" />
+    <button class="btn green sm" type="submit">Ekle</button>
+  </form>
+</section>
+
+<section class="panel admin-panel active" data-panel="ip" id="ip-pool">
+  <h2>IP Havuzu</h2>
+  <div class="ip-list">
+    {% for row in ip_pool or [] %}
+    {% set used = row.status in ['assigned', 'reserved'] %}
+    <div class="ip-row">
+      <button
+        type="button"
+        class="ip-toggle {% if used %}is-used{% else %}is-free{% endif %}"
+        data-id="{{ row.id }}"
+        data-status="{% if used %}assigned{% else %}available{% endif %}"
+        aria-label="{{ row.address }} durumu"></button>
+      <span class="ip-addr">{{ row.address }}</span>
+      <span class="ip-msg muted"></span>
+    </div>
+    {% else %}
+    <p class="muted">Havuz boş.</p>
+    {% endfor %}
+  </div>
+  <form method="post" action="/admin/masters" class="ip-add">
+    <input type="hidden" name="kind" value="ip_pool" />
+    <input type="hidden" name="status" value="available" />
+    <input name="address" placeholder="IP veya blok" required />
+    <button class="btn green sm" type="submit">Ekle</button>
+  </form>
+</section>
+
+<style>
+  .admin-tabs { display: flex; gap: .35rem; flex-wrap: wrap; margin: 0 0 14px; }
+  .admin-tabs .pill-tab {
+    border: 1px solid #e5e7eb; background: #fff; border-radius: 999px;
+    padding: .4rem .8rem; font-weight: 650; cursor: pointer;
+  }
+  .admin-tabs .pill-tab.active { background: #eef2ff; color: #3730a3; border-color: #c7d2fe; }
+  .admin-panel { display: none; }
+  .admin-panel.active { display: block; }
+  .ip-list { display: flex; flex-direction: column; gap: 6px; margin-bottom: 12px; }
+  .ip-row { display: flex; align-items: center; gap: 10px; min-height: 36px; }
+  .ip-toggle {
+    width: 18px; height: 18px; border-radius: 999px; border: 0; cursor: pointer; flex: 0 0 auto;
+    box-shadow: inset 0 0 0 1px rgba(0,0,0,.08);
+  }
+  .ip-toggle.is-free { background: #16a34a; }
+  .ip-toggle.is-used { background: #dc2626; }
+  .ip-toggle.is-saving { opacity: .45; }
+  .ip-addr { font-variant-numeric: tabular-nums; font-weight: 650; }
+  .ip-msg { font-size: .8rem; }
+  .ip-add { display: flex; gap: 8px; flex-wrap: wrap; align-items: center; }
+  .ip-add input { min-width: 220px; }
+</style>
+<script>
+  (function () {
+    const tabs = document.querySelectorAll("#admin-tabs .pill-tab");
+    const panels = document.querySelectorAll(".admin-panel");
+    function show(name) {
+      tabs.forEach((tab) => tab.classList.toggle("active", tab.dataset.tab === name));
+      panels.forEach((panel) => panel.classList.toggle("active", panel.dataset.panel === name));
+    }
+    tabs.forEach((tab) => tab.addEventListener("click", () => {
+      show(tab.dataset.tab);
+      history.replaceState(null, "", "#" + tab.dataset.tab);
+    }));
+    const hash = (location.hash || "#ip").slice(1);
+    if ([...tabs].some((tab) => tab.dataset.tab === hash)) show(hash);
+
+    document.querySelectorAll(".ip-toggle").forEach((btn) => {
+      btn.addEventListener("click", async () => {
+        const previous = btn.dataset.status;
+        const next = previous === "assigned" ? "available" : "assigned";
+        const msg = btn.parentElement.querySelector(".ip-msg");
+        btn.classList.add("is-saving");
+        btn.dataset.status = next;
+        btn.classList.toggle("is-used", next === "assigned");
+        btn.classList.toggle("is-free", next !== "assigned");
+        try {
+          const res = await fetch("/admin/ip-pool/" + btn.dataset.id + "/status", {
+            method: "POST",
+            headers: { "Content-Type": "application/json", "Accept": "application/json" },
+            body: JSON.stringify({ status: next }),
+          });
+          const data = await res.json();
+          if (!res.ok || !data.ok) throw new Error(data.error || "kayıt olmadı");
+          if (msg) {
+            msg.textContent = "kaydedildi";
+            setTimeout(() => { if (msg.textContent === "kaydedildi") msg.textContent = ""; }, 1200);
+          }
+        } catch (err) {
+          btn.dataset.status = previous;
+          btn.classList.toggle("is-used", previous === "assigned");
+          btn.classList.toggle("is-free", previous !== "assigned");
+          if (msg) msg.textContent = err.message || "geri alındı";
+        } finally {
+          btn.classList.remove("is-saving");
+        }
+      });
+    });
+  })();
+</script>
+{% endblock %}

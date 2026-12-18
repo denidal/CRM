@@ -4,6 +4,7 @@ from data.models.customer_document import CustomerDocument, REQUIRED_CUSTOMER_DO
 import os
 from datetime import date
 from pathlib import Path
+from urllib.parse import quote
 
 from fastapi import APIRouter, Depends, Form, Request
 from fastapi.responses import HTMLResponse, RedirectResponse
@@ -61,7 +62,15 @@ def _customer_code_map(db: Session) -> dict[int, str]:
 
 
 def _all_sales(db: Session) -> list[ServiceSale]:
-    stmt = select(ServiceSale).options(selectinload(ServiceSale.pop)).order_by(ServiceSale.id.desc())
+    stmt = (
+        select(ServiceSale)
+        .options(
+            selectinload(ServiceSale.pop),
+            selectinload(ServiceSale.location),
+            selectinload(ServiceSale.customer),
+        )
+        .order_by(ServiceSale.id.desc())
+    )
     return list(db.scalars(stmt).all())
 
 
@@ -106,6 +115,59 @@ def _to_try(fiyat, para_birimi: str | None, rate: float) -> float:
     if cur in {"USD", "$", "US$"}:
         return amount * rate
     return amount
+
+
+def _fold_tr(value: str | None) -> str:
+    import unicodedata
+
+    text = unicodedata.normalize("NFKD", (value or "").strip().casefold())
+    text = "".join(ch for ch in text if not unicodedata.combining(ch))
+    text = text.translate(str.maketrans("ışğüöç", "isguoc"))
+    return " ".join(text.replace("/", " ").replace("-", " ").replace("_", " ").split())
+
+
+def _status_key(value: str | None) -> str:
+    return _fold_tr(value).replace(" ", "_")
+
+
+_ACTIVE_STATUS_KEYS = {"faturalama", "faturalanan", "aktif", "active", "tamamlandi", "onaylandi"}
+_INSTALLING_STATUS_KEYS = {
+    "kurulum",
+    "kurulumda",
+    "installation",
+    "installing",
+    "provisioning",
+    "handover",
+    "acc_mnger_onay",
+}
+_CLOSED_STATUS_KEYS = {"iptal", "deaktif", "cancelled", "canceled", "archived", "arsiv", "inactive"}
+_PAID_INVOICE_KEYS = {"paid", "odendi", "tahsil_edildi", "collected", "tahsil"}
+_CANCELLED_INVOICE_KEYS = {"cancelled", "canceled", "iptal", "iptal_edildi", "void"}
+
+
+def _service_family(sale: ServiceSale) -> str | None:
+    service_type = _fold_tr(getattr(sale, "service_type", None))
+    l1_name = _fold_tr(getattr(sale, "l1_servis_adi", None))
+    package_name = _fold_tr(getattr(sale, "paket_adi", None))
+    blob = f"{service_type} {l1_name} {package_name}"
+    if "hotspot" in blob:
+        return "hotspot"
+    if "internet" in l1_name or service_type == "internet" or "wifi" in l1_name or service_type == "wifi":
+        return "internet"
+    return None
+
+
+def _is_closed_sale(sale: ServiceSale) -> bool:
+    return _status_key(getattr(sale, "status", None)) in _CLOSED_STATUS_KEYS
+
+
+def _pending_revenue_amount(sale: ServiceSale, rate: float) -> float:
+    amount = _to_try(getattr(sale, "fiyat", None), getattr(sale, "para_birimi", None), rate)
+    frequency = _fold_tr(getattr(sale, "billing_frequency", None))
+    install_date = getattr(sale, "tahmini_kurulum_tarihi", None)
+    if "tek" in frequency or install_date is None:
+        return amount
+    return _prorate_first_month_amount(amount, _parse_iso_date(install_date))
 
 
 def _load_customer_and_service_documents(
@@ -469,49 +531,87 @@ from io import BytesIO
 from fastapi.responses import StreamingResponse
 
 
+def _collect_home_kpis(db: Session) -> dict[str, object]:
+    """KPI numbers from live customer, service, and invoice rows."""
+    try:
+        customers = [
+            c
+            for c in CustomerService(db).list_customers(durum=None)
+            if _fold_tr(getattr(c, "durum", None)) not in {"arsiv", "archived"}
+        ]
+        sales = [s for s in _all_sales(db) if not _is_closed_sale(s)]
+        rate = _usd_try_rate()
+        active_sales = [s for s in sales if _status_key(s.status) in _ACTIVE_STATUS_KEYS]
+        installing_sales = [s for s in sales if _status_key(s.status) in _INSTALLING_STATUS_KEYS]
+        pending_sales = [s for s in sales if _status_key(s.status) not in _ACTIVE_STATUS_KEYS]
+        active_customer_ids = {s.customer_id for s in active_sales if s.customer_id is not None}
+        active_revenue = round(sum(_to_try(s.fiyat, s.para_birimi, rate) for s in active_sales), 2)
+        pending_revenue = round(sum(_pending_revenue_amount(s, rate) for s in pending_sales), 2)
+        try:
+            overdue_receivables, overdue_invoices_count = _get_overdue_receivables_parasut(db)
+            overdue_note = (
+                f"{overdue_invoices_count} vadesi geçmiş fatura"
+                if overdue_invoices_count
+                else "Vadesi geçmiş fatura yok"
+            )
+        except Exception:
+            overdue_receivables, overdue_invoices_count = 0.0, 0
+            overdue_note = "Fatura kaydı okunamadı"
+        return {
+            "customer_count": len(customers),
+            "registered_customers_count": sum(1 for c in customers if c.id not in active_customer_ids),
+            "active_customers_count": len(active_customer_ids),
+            "active_services_count": len(active_sales),
+            "installing_services_count": len(installing_sales),
+            "internet_count": sum(1 for s in sales if _service_family(s) == "internet"),
+            "hotspot_count": sum(1 for s in sales if _service_family(s) == "hotspot"),
+            "active_revenue": active_revenue,
+            "pending_revenue": pending_revenue,
+            "overdue_receivables": overdue_receivables,
+            "overdue_invoices_count": overdue_invoices_count,
+            "overdue_note": overdue_note,
+        }
+    except Exception:
+        return {
+            "customer_count": 0,
+            "registered_customers_count": 0,
+            "active_customers_count": 0,
+            "active_services_count": 0,
+            "installing_services_count": 0,
+            "internet_count": 0,
+            "hotspot_count": 0,
+            "active_revenue": 0.0,
+            "pending_revenue": 0.0,
+            "overdue_receivables": 0.0,
+            "overdue_invoices_count": 0,
+            "overdue_note": "Fatura kaydı okunamadı",
+        }
+
+
+def _apply_home_kpis(stats: dict, kpis: dict[str, object]) -> None:
+    stats["customer_count"] = kpis["customer_count"]
+    stats["active_customer_count"] = kpis["active_customers_count"]
+    stats["registered_customer_count"] = kpis["registered_customers_count"]
+    stats["active_service_count"] = kpis["active_services_count"]
+    stats["installing_service_count"] = kpis["installing_services_count"]
+    stats["internet_count"] = kpis["internet_count"]
+    stats["hotspot_count"] = kpis["hotspot_count"]
+    stats["active_revenue_label"] = money(kpis["active_revenue"], "₺")
+    stats["pending_revenue_label"] = money(kpis["pending_revenue"], "₺")
+    stats["overdue_receivables_label"] = money(kpis["overdue_receivables"], "₺")
+    stats["overdue_receivables_note"] = kpis["overdue_note"]
+
+
 @router.get("/", response_class=HTMLResponse)
 def home(request: Request, db: Session = Depends(get_db)):
     try:
         stats, urgent, offers = _dashboard_home(db)
         names = _customer_name_map(db)
         codes = _customer_code_map(db)
-        all_sales = _all_sales(db)
-        active_sales = [s for s in all_sales if (s.status or "active") not in {"cancelled", "archived"}]
-        enriched_sales = _enrich_rows(active_sales, names, codes)
-        rate = _usd_try_rate()
-
-        customers = [
-            c
-            for c in CustomerService(db).list_customers(durum=None)
-            if (c.durum or "").casefold() not in {"arsiv", "archived"}
-        ]
-        registered_customers_count = len(customers)
-        active_customer_ids = {
-            r.get("customer_id")
-            for r in enriched_sales
-            if (r.get("status") or "").lower() in {"active", "aktif", "faturalanan"}
-            and r.get("customer_id") is not None
-        }
-        active_customers_count = len(active_customer_ids)
-        active_services_count = sum(
-            1
-            for s in active_sales
-            if (s.status or "").lower() in {"active", "aktif", "faturalanan"}
-        )
-        installing_services_count = sum(
-            1
-            for s in active_sales
-            if (s.status or "").lower() in {"kurulum", "installing", "provisioning"}
-        )
-        active_revenue = sum(
-            _to_try(s.fiyat, s.para_birimi, rate)
-            for s in active_sales
-            if (s.status or "").lower() in {"active", "aktif", "faturalanan"}
-        )
-        pending_revenue = sum(
-            _to_try(s.fiyat, s.para_birimi, rate)
-            for s in active_sales
-            if (s.status or "").lower() not in {"active", "aktif", "faturalanan"}
+        enriched_sales = _enrich_rows(
+            [s for s in _all_sales(db) if not _is_closed_sale(s)],
+            names,
+            codes,
         )
     except Exception:
         stats = {
@@ -522,17 +622,10 @@ def home(request: Request, db: Session = Depends(get_db)):
             "service_breakdown": [],
             "company_name": COMPANY_NAME,
         }
-        urgent, offers = [], []
-        registered_customers_count = 0
-        active_customers_count = 0
-        active_services_count = 0
-        installing_services_count = 0
-        active_revenue = 0.0
-        pending_revenue = 0.0
-        enriched_sales = []
+        urgent, offers, enriched_sales = [], [], []
 
-    overdue_receivables = 0.0
-    overdue_invoices_count = 0
+    kpis = _collect_home_kpis(db)
+    _apply_home_kpis(stats, kpis)
 
     return templates.TemplateResponse(
         request,
@@ -543,73 +636,151 @@ def home(request: Request, db: Session = Depends(get_db)):
             "urgent": urgent,
             "offers": offers,
             "company_name": stats.get("company_name") or COMPANY_NAME,
-            "registered_customers_count": registered_customers_count,
-            "active_customers_count": active_customers_count,
-            "active_services_count": active_services_count,
-            "installing_services_count": installing_services_count,
-            "active_revenue": round(active_revenue, 2),
-            "pending_revenue": round(pending_revenue, 2),
-            "overdue_receivables": overdue_receivables,
-            "overdue_invoices_count": overdue_invoices_count,
+            "registered_customers_count": kpis["registered_customers_count"],
+            "active_customers_count": kpis["active_customers_count"],
+            "active_services_count": kpis["active_services_count"],
+            "installing_services_count": kpis["installing_services_count"],
+            "active_revenue": kpis["active_revenue"],
+            "pending_revenue": kpis["pending_revenue"],
+            "overdue_receivables": kpis["overdue_receivables"],
+            "overdue_invoices_count": kpis["overdue_invoices_count"],
             "sales_rows": enriched_sales,
         },
     )
 
 
-@router.get("/export/excel")
-@router.get("/dashboard/export")
-def dashboard_excel_export(db: Session = Depends(get_db)):
+_EXPORT_HEADERS = [
+    "Müşteri Kodu",
+    "Müşteri Adı",
+    "Lokasyon Kodu",
+    "Servis Tipi",
+    "Paket / Hız",
+    "Durum",
+    "Fiyat",
+    "Para Birimi",
+    "Tahmini Kurulum Tarihi",
+    "Sözleşme Başlangıç",
+    "Sözleşme Bitiş",
+    "Devre No",
+    "IP",
+    "Sağlayıcı",
+    "Hesap Yöneticisi",
+    "Partner",
+]
+
+
+def _format_customer_code(customer: object | None) -> str:
+    raw = (getattr(customer, "musteri_no", None) or "").strip()
+    if raw:
+        return raw
+    customer_id = getattr(customer, "id", None)
+    if customer_id:
+        return f"IF{int(customer_id):04d}"
+    return ""
+
+
+def _iso_cell(value: object) -> str:
+    if value is None or value == "":
+        return ""
+    if hasattr(value, "isoformat"):
+        return str(value.isoformat())[:10]
+    return str(value)[:10]
+
+
+def _export_line(customer: object | None, sale: ServiceSale | None, status_labels: dict[str, str]) -> list:
+    code = _format_customer_code(customer)
+    name = getattr(customer, "otel_adi", "") if customer is not None else ""
+    if sale is None:
+        return [code, name, "", "", "", "", "", "", "", "", "", "", "", "", "", ""]
+    price = "" if sale.fiyat is None else float(sale.fiyat)
+    return [
+        code,
+        name,
+        getattr(sale, "lokasyon_kodu", None) or "",
+        sale.l1_servis_adi or sale.service_type or "",
+        sale.paket_adi or sale.internet_hiz or sale.servis_gosterim_adi or "",
+        status_labels.get(sale.status or "", sale.status or ""),
+        price,
+        sale.para_birimi or "TL",
+        _iso_cell(sale.tahmini_kurulum_tarihi),
+        _iso_cell(sale.sozlesme_baslangic_tarihi),
+        _iso_cell(sale.sozlesme_bitis_tarihi),
+        sale.hat_no or "",
+        sale.assigned_ip or "",
+        sale.provider_code or "",
+        sale.acc_mnger or "",
+        sale.sales_channel or "",
+    ]
+
+
+def _crm_export_rows(db: Session, include_customers_without_services: bool) -> list[list]:
+    from data.models.service_sale import SERVICE_STATUSES
+
+    status_labels = {key: label for key, label in SERVICE_STATUSES}
+    customers = CustomerService(db).list_customers(durum=None)
+    by_id = {c.id: c for c in customers}
+    seen_customer_ids: set[int] = set()
+    rows: list[list] = []
+    for sale in _all_sales(db):
+        customer = sale.customer or by_id.get(sale.customer_id)
+        if sale.customer_id is not None:
+            seen_customer_ids.add(int(sale.customer_id))
+        rows.append(_export_line(customer, sale, status_labels))
+    if include_customers_without_services:
+        for customer in customers:
+            if customer.id in seen_customer_ids:
+                continue
+            if _fold_tr(getattr(customer, "durum", None)) in {"arsiv", "archived"}:
+                continue
+            rows.append(_export_line(customer, None, status_labels))
+    return rows
+
+
+def _xlsx_response(db: Session, *, include_customers_without_services: bool, filename: str):
     try:
         import openpyxl
     except ImportError:
         return HTMLResponse("openpyxl yüklü değil (pip install openpyxl)", status_code=500)
 
-    names = _customer_name_map(db)
-    codes = _customer_code_map(db)
-    rows = _enrich_rows(_all_sales(db), names, codes)
-
     wb = openpyxl.Workbook()
     ws = wb.active
-    ws.title = "Servisler"
-
-    headers = [
-        "Servis ID",
-        "Müşteri No",
-        "Müşteri Adı",
-        "Servis Tipi",
-        "Paket / Hız",
-        "Durum",
-        "Fiyat",
-        "Para Birimi",
-        "Tahmini Kurulum Tarihi",
-        "Sözleşme Bitiş",
-    ]
-    ws.append(headers)
-
-    for r in rows:
-        ws.append([
-            r.get("id"),
-            r.get("musteri_no") or "",
-            r.get("customer_name") or "",
-            r.get("service_type") or "",
-            r.get("paket_adi") or r.get("internet_hiz") or "",
-            r.get("status") or "",
-            float(r.get("fiyat") or 0),
-            r.get("para_birimi") or "TL",
-            str(r.get("tahmini_kurulum_tarihi") or ""),
-            str(r.get("sozlesme_bitis_tarihi") or ""),
-        ])
+    ws.title = "Müşteriler" if include_customers_without_services else "Servisler"
+    ws.append(_EXPORT_HEADERS)
+    for line in _crm_export_rows(db, include_customers_without_services):
+        ws.append(line)
 
     buf = BytesIO()
     wb.save(buf)
     buf.seek(0)
-
-    filename = f"crm_ozet_{date.today().isoformat()}.xlsx"
     return StreamingResponse(
         buf,
         media_type="application/vnd.openxmlformats-officedocument.spreadsheetml.sheet",
         headers={"Content-Disposition": f'attachment; filename="{filename}"'},
     )
+
+
+@router.get("/customers/export")
+def customers_excel_export(db: Session = Depends(get_db)):
+    return _xlsx_response(
+        db,
+        include_customers_without_services=True,
+        filename=f"musteriler_{date.today().isoformat()}.xlsx",
+    )
+
+
+@router.get("/servisler/export")
+def services_excel_export(db: Session = Depends(get_db)):
+    return _xlsx_response(
+        db,
+        include_customers_without_services=False,
+        filename=f"servisler_{date.today().isoformat()}.xlsx",
+    )
+
+
+@router.get("/export/excel")
+@router.get("/dashboard/export")
+def dashboard_excel_export():
+    return RedirectResponse("/servisler/export", status_code=307)
 
 @router.get("/login", response_class=HTMLResponse)
 def login_page(request: Request):
@@ -621,8 +792,15 @@ def customers_list(
     request: Request,
     q: str | None = None,
     durum: str | None = None,
+    export: str | None = None,
     db: Session = Depends(get_db),
 ):
+    if export:
+        return _xlsx_response(
+            db,
+            include_customers_without_services=True,
+            filename=f"musteriler_{date.today().isoformat()}.xlsx",
+        )
     rows = _build_customer_service_tree(db, q=q, durum=durum)
 
     return templates.TemplateResponse(
@@ -642,8 +820,15 @@ def servisler_list(
     q: str | None = None,
     type: str | None = None,
     urgent: int = 0,
+    export: str | None = None,
     db: Session = Depends(get_db),
 ):
+    if export:
+        return _xlsx_response(
+            db,
+            include_customers_without_services=False,
+            filename=f"servisler_{date.today().isoformat()}.xlsx",
+        )
     rows = _build_customer_service_tree(db, q=q)
     if type or urgent:
         for cust in rows:
@@ -822,6 +1007,7 @@ def servis_new_form(
             "pops": pops,
             "products": products,
             "prices": saved_prices,
+            **_master_form_context(db),
             "statuses": SERVICE_STATUSES,
             "commitments": COMMITMENT_OPTIONS,
             "selected_customer_id": effective_customer_id,
@@ -892,6 +1078,10 @@ async def servis_create(
     vlan_id: str = Form(""),
     port_id: str = Form(""),
     assigned_ip: str = Form(""),
+    ip_source: str = Form(""),
+    ip_pool_id: str = Form(""),
+    tedarikci_devre_no: str = Form(""),
+    p2p_circuit_type: str = Form(""),
     radius_username: str = Form(""),
     hat_no: str = Form(""),
     siparis_formu: UploadFile | None = File(None),
@@ -953,8 +1143,8 @@ async def servis_create(
             "para_birimi": "TL",
             "sozlesme_baslangic_tarihi": start_date or None,
             "sozlesme_bitis_tarihi": end_date or None,
-            "status": resolved_status,
-            "contract_durum": resolved_status,
+            "status": "teklif",
+            "contract_durum": "teklif",
             "pop_id": int(pop_id) if pop_id.isdigit() else None,
             "radius_username": radius_username.strip() or None,
             "acc_mnger": acc_mnger.strip() or None,
@@ -965,7 +1155,11 @@ async def servis_create(
             "vlan_id": vlan_id.strip() or None,
             "port_id": port_id.strip() or None,
             "assigned_ip": assigned_ip.strip() or None,
-            "hat_no": hat_no.strip() or None,
+            "ip_source": ip_source.strip() or None,
+            "ip_pool_id": int(ip_pool_id) if ip_pool_id.isdigit() else None,
+            "tedarikci_devre_no": tedarikci_devre_no.strip() or None,
+            "p2p_circuit_type": p2p_circuit_type.strip() or None,
+            "hat_no": None,
         }
 
         sale = ServiceSaleService(db).add_service(customer_id, payload)
@@ -1127,6 +1321,7 @@ async def servis_create(
                 "existing_location_services": existing_location_services,
                 "services_by_location": services_by_location,
                 "pops": PopRepository(db).list(only_active=True),
+                **_master_form_context(db),
                 "products": products,
                 "prices": saved_prices,
                 "statuses": SERVICE_STATUSES,
@@ -1363,7 +1558,7 @@ from datetime import date, datetime
 from decimal import Decimal
 
 
-ACTIVE_SERVICE_STATUSES = {"faturalanan", "aktif", "active", "tamamlandi", "tamamlandı"}
+ACTIVE_SERVICE_STATUSES = {"faturalama", "faturalanan", "aktif", "active", "tamamlandi", "tamamlandı"}
 INSTALLING_SERVICE_STATUSES = {"kurulum", "kurulumda", "installation", "handover", "acc_mnger_onay"}
 
 
@@ -1390,37 +1585,43 @@ def _prorate_first_month_amount(monthly_amount: float, start_dt: date | None) ->
 
 
 def _get_overdue_receivables_parasut(db: Session) -> tuple[float, int]:
-    """
-    Returns (total_overdue_tl, overdue_count).
-    Replace/extend the query block below when wiring live Paraşüt API receivables.
-    """
+    """Unpaid financial_invoices whose due date is before today, in TRY."""
+    from data.models.finance import FinancialInvoice
+
     today = date.today()
+    rate = _usd_try_rate()
     total_overdue = 0.0
     overdue_count = 0
-    try:
-        from data.models.finance import FinancialInvoice  # adjust import path if different
-
-        invoices = db.query(FinancialInvoice).all()
-        for inv in invoices:
-            status = (getattr(inv, "status", "") or "").strip().upper()
-            if status in {"ONAYLANDI", "PAID", "ÖDENDİ", "İPTAL EDİLDİ", "CANCELLED"}:
-                continue
-            due = _parse_iso_date(getattr(inv, "due_date", None))
-            if due and due < today:
-                amt = float(getattr(inv, "amount", 0) or 0)
-                total_overdue += amt
-                overdue_count += 1
-    except Exception:
-        pass
+    invoices = list(db.scalars(select(FinancialInvoice)).all())
+    for inv in invoices:
+        status_key = _status_key(getattr(inv, "status", None))
+        if status_key in _PAID_INVOICE_KEYS or status_key in _CANCELLED_INVOICE_KEYS:
+            continue
+        due = _parse_iso_date(getattr(inv, "due_date", None))
+        if due and due < today:
+            total_overdue += _to_try(getattr(inv, "amount", 0), getattr(inv, "currency", None), rate)
+            overdue_count += 1
     return round(total_overdue, 2), overdue_count
 
-def _generate_unique_location_code(customer_id: int, existing_codes: set[str] | None = None) -> str:
-    existing = existing_codes or set()
-    for _ in range(10):
-        code = f"L{customer_id}-{secrets.token_hex(2).upper()}"
-        if code not in existing:
-            return code
-    return f"L{customer_id}-{secrets.token_hex(3).upper()}"
+def _master_form_context(db: Session) -> dict[str, object]:
+    from system.services.master_data_service import MasterDataService
+
+    master = MasterDataService(db)
+    master.ensure_schema()
+    return {
+        "account_managers": master.list_account_managers(active_only=True),
+        "partners": master.list_partners(active_only=True),
+        "providers": master.list_providers(active_only=True),
+        "ip_pool_available": master.list_ip_pool(status="available"),
+    }
+
+
+def _generate_unique_location_code(customer_id: int, existing_codes: set[str] | None = None, db: Session | None = None) -> str:
+    if db is not None:
+        return CustomerService(db).generate_unique_location_code(customer_id)
+    from system.domain.service_hierarchy import next_if_location_code
+
+    return next_if_location_code(f"IF{int(customer_id):04d}", existing_codes or set())
 
 
 @router.post("/customers/{customer_id}/locations/json")
@@ -1443,7 +1644,7 @@ async def customer_add_location_json(
         (getattr(addr, "lokasyon_kodu", None) or getattr(addr, "adres_kodu", "") or "").strip()
         for addr in (CustomerService(db).ensure_addresses(customer_id).addresses or [])
     }
-    lokasyon_kodu = _generate_unique_location_code(customer_id, existing_codes)
+    lokasyon_kodu = CustomerService(db).generate_unique_location_code(customer_id)
 
     data = {
         "label": location_name,
@@ -1659,6 +1860,7 @@ def radius_attach(
 @router.get("/services/{service_id}", response_class=HTMLResponse)
 def service_detail(request: Request, service_id: int, db: Session = Depends(get_db)):
     from data.models.service_sale import COMMITMENT_OPTIONS, SERVICE_STATUSES
+    from system.domain.status_flow import next_forward_status
 
     svc_sales = ServiceSaleService(db)
     sale = svc_sales.get(service_id)
@@ -1674,7 +1876,24 @@ def service_detail(request: Request, service_id: int, db: Session = Depends(get_
         customer_id=sale.customer_id,
         service_ids=[service_id],
     )
-    service_documents = service_docs_by_service_id.get(service_id, [])
+    service_documents = list(service_docs_by_service_id.get(service_id, []))
+    seen_doc_ids = {d.get("id") for d in service_documents}
+    for doc in list(getattr(sale, "documents", None) or []):
+        doc_id = getattr(doc, "id", None)
+        if doc_id in seen_doc_ids:
+            continue
+        seen_doc_ids.add(doc_id)
+        filename = getattr(doc, "original_filename", None) or f"Doküman #{doc_id}"
+        service_documents.append(
+            {
+                "id": doc_id,
+                "doc_type": (getattr(doc, "doc_type", None) or "").strip().lower(),
+                "filename": filename,
+                "original_filename": filename,
+                "url": f"/documents/{doc_id}/file" if doc_id else None,
+                "service_sale_id": service_id,
+            }
+        )
     order_forms = [d for d in service_documents if d.get("doc_type") == "siparis_formu"]
     contracts = [
         d
@@ -1704,13 +1923,15 @@ def service_detail(request: Request, service_id: int, db: Session = Depends(get_
             "customer": customer,
             "locations": locations,
             "pops": pops,
+            **_master_form_context(db),
             "documents": service_documents,
             "order_forms": order_forms,
             "contracts": contracts,
             "statuses": SERVICE_STATUSES,
+            "next_status": next_forward_status(sale.status),
             "commitments": COMMITMENT_OPTIONS,
             "saved": request.query_params.get("saved") == "1",
-            "error": None,
+            "error": request.query_params.get("error"),
             "title": f"Servis Detayı · #{service_id}",
         },
     )
@@ -1742,15 +1963,25 @@ async def service_update(
     vlan_id: str = Form(""),
     port_id: str = Form(""),
     assigned_ip: str = Form(""),
+    ip_source: str = Form(""),
+    ip_pool_id: str = Form(""),
+    tedarikci_devre_no: str = Form(""),
+    p2p_circuit_type: str = Form(""),
     radius_username: str = Form(""),
     hat_no: str = Form(""),
     notes: str = Form(""),
     status_note: str = Form(""),
+    teklif_giris_tarihi: str = Form(""),
+    kurulum_baslangic_tarihi: str = Form(""),
+    kurulum_tamamlanma_tarihi: str = Form(""),
+    handover_kabul_tarihi: str = Form(""),
+    faturalama_tarihi: str = Form(""),
     siparis_formu: UploadFile | None = File(None),
     servis_sozlesmesi: UploadFile | None = File(None),
     db: Session = Depends(get_db),
 ):
     from data.models.service_sale import COMMITMENT_OPTIONS, SERVICE_STATUSES
+    from system.domain.status_flow import next_forward_status
 
     svc_sales = ServiceSaleService(db)
     sale = svc_sales.get(service_id)
@@ -1794,10 +2025,19 @@ async def service_update(
         "vlan_id": vlan_id.strip() or None,
         "port_id": port_id.strip() or None,
         "assigned_ip": assigned_ip.strip() or None,
+        "ip_source": ip_source.strip() or None,
+        "ip_pool_id": int(ip_pool_id) if ip_pool_id.isdigit() else None,
+        "tedarikci_devre_no": tedarikci_devre_no.strip() or None,
+        "p2p_circuit_type": p2p_circuit_type.strip() or None,
         "radius_username": radius_username.strip() or None,
         "hat_no": hat_no.strip() or None,
         "notes": notes.strip() or None,
         "status_note": status_note.strip() or None,
+        "teklif_giris_tarihi": teklif_giris_tarihi.strip() or None,
+        "kurulum_baslangic_tarihi": kurulum_baslangic_tarihi.strip() or None,
+        "kurulum_tamamlanma_tarihi": kurulum_tamamlanma_tarihi.strip() or None,
+        "handover_kabul_tarihi": handover_kabul_tarihi.strip() or None,
+        "faturalama_tarihi": faturalama_tarihi.strip() or None,
     }
 
     try:
@@ -1855,6 +2095,7 @@ async def service_update(
                 "locations": svc_sales.list_locations_for_customer(sale.customer_id),
                 "pops": PopRepository(db).list(only_active=True),
                 "statuses": SERVICE_STATUSES,
+                "next_status": next_forward_status(sale.status),
                 "commitments": COMMITMENT_OPTIONS,
                 "saved": False,
                 "error": str(exc),
@@ -1862,6 +2103,92 @@ async def service_update(
             },
             status_code=400,
         )
+
+
+@router.post("/services/{service_id}/commercial-change")
+async def service_commercial_change(
+    service_id: int,
+    kind: str = Form(...),
+    new_speed: str = Form(...),
+    new_price: str = Form(...),
+    transition_date: str = Form(""),
+    support_doc: UploadFile | None = File(None),
+    db: Session = Depends(get_db),
+):
+    from system.services.document_upload import save_uploaded_document
+
+    svc = ServiceSaleService(db)
+    sale = svc.get(service_id)
+    if not sale:
+        return HTMLResponse("Hizmet bulunamadı", status_code=404)
+    if support_doc is None or not (support_doc.filename or "").strip():
+        return RedirectResponse(f"/services/{service_id}?error={quote('Destek dokümanı zorunlu')}", status_code=303)
+    when = date.today()
+    if transition_date.strip():
+        try:
+            when = date.fromisoformat(transition_date.strip()[:10])
+        except ValueError:
+            return RedirectResponse(f"/services/{service_id}?error={quote('Geçersiz tarih')}", status_code=303)
+    try:
+        await save_uploaded_document(
+            db,
+            upload=support_doc,
+            customer_id=sale.customer_id,
+            doc_type=f"{kind.strip().lower()}_belgesi",
+            scope="service",
+            service_sale_id=sale.id,
+            location_id=sale.location_id,
+        )
+        svc.apply_commercial_change(
+            service_id,
+            kind=kind.strip().lower(),
+            new_speed=new_speed,
+            new_price=new_price,
+            transition_date=when,
+        )
+    except ValueError as exc:
+        db.rollback()
+        return RedirectResponse(f"/services/{service_id}?error={quote(str(exc))}", status_code=303)
+    return RedirectResponse(f"/services/{service_id}?saved=1#commercial-actions", status_code=303)
+
+
+@router.post("/services/{service_id}/cancel")
+async def service_cancel(
+    service_id: int,
+    reason: str = Form(...),
+    cancel_date: str = Form(""),
+    support_doc: UploadFile | None = File(None),
+    db: Session = Depends(get_db),
+):
+    from system.services.document_upload import save_uploaded_document
+
+    svc = ServiceSaleService(db)
+    sale = svc.get(service_id)
+    if not sale:
+        return HTMLResponse("Hizmet bulunamadı", status_code=404)
+    if support_doc is None or not (support_doc.filename or "").strip():
+        return RedirectResponse(f"/services/{service_id}?error={quote('İptal belgesi zorunlu')}", status_code=303)
+    when = date.today()
+    if cancel_date.strip():
+        try:
+            when = date.fromisoformat(cancel_date.strip()[:10])
+        except ValueError:
+            return RedirectResponse(f"/services/{service_id}?error={quote('Geçersiz tarih')}", status_code=303)
+    try:
+        await save_uploaded_document(
+            db,
+            upload=support_doc,
+            customer_id=sale.customer_id,
+            doc_type="iptal_belgesi",
+            scope="service",
+            service_sale_id=sale.id,
+            location_id=sale.location_id,
+        )
+        svc.cancel_service(service_id, reason=reason, cancel_on=when)
+    except ValueError as exc:
+        db.rollback()
+        return RedirectResponse(f"/services/{service_id}?error={quote(str(exc))}", status_code=303)
+    return RedirectResponse(f"/services/{service_id}?saved=1#commercial-actions", status_code=303)
 
     
 @router.post("/services/{service_id}/radius")
@@ -2283,58 +2610,172 @@ def btk_page(
     )
 
 
-import calendar
-from datetime import date, datetime
-from decimal import Decimal
+@router.get("/admin/masters", response_class=HTMLResponse)
+def admin_masters(request: Request, db: Session = Depends(get_db)):
+    from data.repositories.pop_repo import PopRepository
+    from system.services.master_data_service import MasterDataService
+
+    master = MasterDataService(db)
+    master.ensure_schema()
+    return templates.TemplateResponse(
+        request,
+        "admin/masters.html",
+        {
+            "title": "Yönetim",
+            "account_managers": master.list_account_managers(),
+            "partners": master.list_partners(),
+            "providers": master.list_providers(),
+            "pops": PopRepository(db).list(),
+            "ip_pool": master.list_ip_pool(),
+            "error": request.query_params.get("error"),
+        },
+    )
 
 
-ACTIVE_SERVICE_STATUSES = {"faturalanan", "aktif", "active", "tamamlandi", "tamamlandı"}
-INSTALLING_SERVICE_STATUSES = {"kurulum", "kurulumda", "installation", "handover", "acc_mnger_onay"}
+@router.post("/admin/masters")
+async def admin_masters_save(request: Request, db: Session = Depends(get_db)):
+    from data.repositories.pop_repo import PopRepository
+    from system.services.master_data_service import MasterDataService
 
-
-def _parse_iso_date(val) -> date | None:
-    if isinstance(val, datetime):
-        return val.date()
-    if isinstance(val, date):
-        return val
-    if isinstance(val, str) and val.strip():
-        try:
-            return date.fromisoformat(val.strip()[:10])
-        except ValueError:
-            return None
-    return None
-
-
-def _prorate_first_month_amount(monthly_amount: float, start_dt: date | None) -> float:
-    """Prorate from start_dt through the end of start_dt's calendar month."""
-    if monthly_amount <= 0 or not start_dt:
-        return round(monthly_amount, 2)
-    days_in_month = calendar.monthrange(start_dt.year, start_dt.month)[1]
-    remaining_days = max(0, days_in_month - start_dt.day + 1)
-    return round((monthly_amount * remaining_days) / days_in_month, 2)
-
-
-def _get_overdue_receivables_parasut(db: Session) -> tuple[float, int]:
-    """
-    Returns (total_overdue_tl, overdue_count).
-    Replace/extend the query block below when wiring live Paraşüt API receivables.
-    """
-    today = date.today()
-    total_overdue = 0.0
-    overdue_count = 0
+    form = await request.form()
+    kind = (form.get("kind") or "").strip()
+    record_raw = (form.get("record_id") or "").strip()
+    record_id = int(record_raw) if record_raw.isdigit() else None
+    active = "active" in form
+    master = MasterDataService(db)
+    master.ensure_schema()
     try:
-        from data.models.finance import FinancialInvoice  # adjust import path if different
+        if kind == "account_manager":
+            master.save_account_manager(
+                record_id=record_id,
+                full_name=str(form.get("full_name") or ""),
+                email=str(form.get("email") or ""),
+                active=active if "active" in form else True,
+            )
+        elif kind == "partner":
+            master.save_partner(
+                record_id=record_id,
+                name=str(form.get("name") or ""),
+                active=active if "active" in form else True,
+            )
+        elif kind == "provider":
+            master.save_provider(
+                record_id=record_id,
+                code=str(form.get("code") or ""),
+                name=str(form.get("name") or ""),
+                active=active if "active" in form else True,
+            )
+        elif kind == "pop":
+            payload = {
+                "pop_kodu": (form.get("pop_kodu") or "").strip(),
+                "pop_adi": (form.get("pop_adi") or "").strip(),
+                "il": (form.get("il") or "").strip() or None,
+                "durum": (form.get("durum") or "aktif").strip() or "aktif",
+            }
+            repo = PopRepository(db)
+            if record_id:
+                repo.update(record_id, payload)
+            else:
+                repo.create(payload)
+        elif kind == "ip_pool":
+            master.save_ip_pool(
+                record_id=record_id,
+                address=str(form.get("address") or ""),
+                status=str(form.get("status") or "available"),
+                notes=str(form.get("notes") or ""),
+            )
+        else:
+            raise ValueError("Bilinmeyen kayıt türü.")
+    except ValueError as exc:
+        return RedirectResponse(f"/admin/masters?error={quote(str(exc))}", status_code=303)
+    anchor = "#ip" if kind == "ip_pool" else f"#{kind or 'ip'}"
+    return RedirectResponse(f"/admin/masters{anchor}", status_code=303)
 
-        invoices = db.query(FinancialInvoice).all()
-        for inv in invoices:
-            status = (getattr(inv, "status", "") or "").strip().upper()
-            if status in {"ONAYLANDI", "PAID", "ÖDENDİ", "İPTAL EDİLDİ", "CANCELLED"}:
+
+@router.post("/admin/ip-pool/{pool_id}/status")
+async def ip_pool_set_status(pool_id: int, request: Request, db: Session = Depends(get_db)):
+    from system.services.master_data_service import MasterDataService
+
+    if "application/json" in (request.headers.get("content-type") or ""):
+        body = await request.json()
+    else:
+        body = dict(await request.form())
+    try:
+        row = MasterDataService(db).set_ip_status(pool_id, str(body.get("status") or ""))
+    except ValueError as exc:
+        return JSONResponse({"ok": False, "error": str(exc)}, status_code=400)
+    return JSONResponse(
+        {
+            "ok": True,
+            "id": row.id,
+            "status": row.status,
+            "service_sale_id": row.service_sale_id,
+        }
+    )
+
+
+@router.get("/contracts", response_class=HTMLResponse)
+def contracts_page(
+    request: Request,
+    q: str = "",
+    type: str = "",
+    status: str = "",
+    page: int = 1,
+    db: Session = Depends(get_db),
+):
+    from visuals.helpers import money
+
+    names = _customer_name_map(db)
+    rows = _enrich_rows(_all_sales(db), names)
+    today = date.today()
+    prepared = []
+    for row in rows:
+        end = row.get("sozlesme_bitis_tarihi")
+        if hasattr(end, "toordinal"):
+            row["days_left"] = (end - today).days
+        else:
+            row["days_left"] = None
+        start = row.get("sozlesme_baslangic_tarihi")
+        row["baslangic_label"] = start.isoformat() if hasattr(start, "isoformat") else (start or "—")
+        row["money"] = money(row.get("fiyat"), row.get("para_birimi") or "TL")
+        prepared.append(row)
+
+    query = q.strip().casefold()
+    type_key = type.strip().casefold()
+    status_key = status.strip().casefold()
+    filtered = []
+    for row in prepared:
+        if type_key and type_key not in (row.get("service_type") or "").casefold():
+            continue
+        if status_key and status_key not in (row.get("status") or "").casefold():
+            continue
+        if query:
+            blob = " ".join(
+                str(row.get(key) or "")
+                for key in ("customer_name", "sozlesme_no", "internet_hiz", "paket_adi", "musteri_no", "id")
+            ).casefold()
+            if query not in blob:
                 continue
-            due = _parse_iso_date(getattr(inv, "due_date", None))
-            if due and due < today:
-                amt = float(getattr(inv, "amount", 0) or 0)
-                total_overdue += amt
-                overdue_count += 1
-    except Exception:
-        pass
-    return round(total_overdue, 2), overdue_count
+        filtered.append(row)
+
+    page_size = 40
+    page = max(1, page)
+    total = len(filtered)
+    pages = max(1, (total + page_size - 1) // page_size)
+    page = min(page, pages)
+    start_i = (page - 1) * page_size
+    return templates.TemplateResponse(
+        request,
+        "contracts/list.html",
+        {
+            "rows": filtered[start_i : start_i + page_size],
+            "q": q,
+            "type": type,
+            "status": status,
+            "page": page,
+            "pages": pages,
+            "total": total,
+            "title": "Sözleşmeler",
+        },
+    )
+

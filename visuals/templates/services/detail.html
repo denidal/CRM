@@ -26,7 +26,6 @@
   </div>
   <div class="toolbar" style="margin: 0">
     <button type="button" class="btn green" id="toggle-edit-btn" onclick="toggleEditMode()">Düzenle</button>
-    <a class="btn ghost" href="/services/{{ row.id }}/radius">RADIUS Ayarla</a>
     <a class="btn ghost" href="/servisler">Servisler</a>
     <a class="btn ghost" href="/customers">Müşteri & Servisler</a>
   </div>
@@ -86,6 +85,26 @@
         <span class="srv-label">Tahmini Kurulum Tarihi</span><span class="srv-val">{{ est_install_val or '—' }}</span>
       </div>
       <div class="srv-item">
+        <span class="srv-label">Teklif Giriş Tarihi</span><span class="srv-val">{{ row.teklif_giris_tarihi or '—' }}</span>
+      </div>
+      <div class="srv-item">
+        <span class="srv-label">Kurulum başlangıç tarihi</span><span class="srv-val">{{ row.kurulum_baslangic_tarihi or '—' }}</span>
+      </div>
+      <div class="srv-item">
+        <span class="srv-label">Kurulum tamamlanma tarihi</span><span class="srv-val">{{ row.kurulum_tamamlanma_tarihi or '—' }}</span>
+      </div>
+      <div class="srv-item">
+        <span class="srv-label">Handover kabul tarihi</span><span class="srv-val">{{ row.handover_kabul_tarihi or '—' }}</span>
+      </div>
+      <div class="srv-item">
+        <span class="srv-label">Faturalama tarihi</span><span class="srv-val">{{ row.faturalama_tarihi or '—' }}</span>
+      </div>
+      {% if row.billing_proration_note %}
+      <div class="srv-item srv-span-all">
+        <span class="srv-label">Kıst</span><span class="srv-val">{{ row.billing_proration_note }}{% if row.prorated_amount is not none %} · {{ row.prorated_amount }} {{ row.para_birimi or 'TL' }}{% endif %}</span>
+      </div>
+      {% endif %}
+      <div class="srv-item">
         <span class="srv-label">Lokasyon</span><span class="srv-val">{{ row.lokasyon_adi or row.location_id or '—' }}</span>
       </div>
       <div class="srv-item srv-span-all">
@@ -127,6 +146,18 @@
         <span class="srv-label">Statik IP / Havuz</span><span class="srv-val">{{ row.assigned_ip or '—' }}</span>
       </div>
       <div class="srv-item">
+        <span class="srv-label">IP kaynağı</span><span class="srv-val">{{ row.ip_source or '—' }}</span>
+      </div>
+      <div class="srv-item">
+        <span class="srv-label">Tedarikçi devre no</span><span class="srv-val">{{ row.tedarikci_devre_no or '—' }}</span>
+      </div>
+      <div class="srv-item">
+        <span class="srv-label">P2P tipi</span><span class="srv-val">{{ row.p2p_circuit_type or '—' }}</span>
+      </div>
+      <div class="srv-item">
+        <span class="srv-label">B Ucu</span><span class="srv-val">{{ row.b_ucu or row.b_lokasyon_adi or '—' }}</span>
+      </div>
+      <div class="srv-item">
         <span class="srv-label">RADIUS Kullanıcı</span><span class="srv-val">{{ row.radius_username or '—' }}</span>
       </div>
       <div class="srv-item">
@@ -138,66 +169,28 @@
     </div>
   </section>
 
-  <!-- SİPARİŞ FORMLARI VE SERVİS SÖZLEŞMELERİ -->
   <section class="panel srv-card" id="service-documents">
     <div class="panel-head">
       <h2>Sipariş Formları ve Servis Sözleşmeleri</h2>
     </div>
-    {% if svc_docs %}
-    <table class="table">
-      <thead>
-        <tr>
-          <th>Belge Türü</th>
-          <th>Dosya Adı</th>
-          <th style="text-align: right">İşlem</th>
-        </tr>
-      </thead>
-      <tbody>
-        {% for d in svc_docs %}
-        {% set did = d.id if d.id is defined else d.get('id') %}
-        {% set dtype = d.doc_type if d.doc_type is defined else d.get('doc_type') %}
-        {% set fname = (d.original_filename if d.original_filename is defined else d.get('original_filename')) or (d.filename if d.filename is defined else d.get('filename')) or ('Belge #' ~ (did or '')) %}
-        {% set dlabel = 'Sipariş Formu' if dtype == 'siparis_formu' else ('Servis Sözleşmesi' if dtype in ['servis_sozlesmesi', 'sozlesme', 'msa'] else (dtype or 'Belge')) %}
-        <tr>
-          <td><span class="badge blue">{{ dlabel }}</span></td>
-          <td>{{ fname }}</td>
-          <td style="text-align: right">
-            {% if did %}
-            <a class="btn ghost sm" href="/documents/{{ did }}/file" target="_blank">Görüntüle / İndir</a>
-            {% else %}
-            <span class="muted">—</span>
-            {% endif %}
-          </td>
-        </tr>
-        {% endfor %}
-      </tbody>
-    </table>
-    {% else %}
-    <div class="grid-2">
-      <div>
-        <strong>Sipariş Formları:</strong>
-        {% if svc_order_forms %}
-          {% for of in svc_order_forms %}
-          {% set ofid = of.id if of.id is defined else of.get('id') %}
-          <div><a href="/documents/{{ ofid }}/file" target="_blank">{{ of.filename or of.original_filename or ('Sipariş Formu #' ~ ofid) }}</a></div>
-          {% endfor %}
-        {% else %}
-          <span class="muted">Yüklenmemiş</span>
-        {% endif %}
-      </div>
-      <div>
-        <strong>Servis Sözleşmeleri:</strong>
-        {% if svc_contracts %}
-          {% for c in svc_contracts %}
-          {% set cid = c.id if c.id is defined else c.get('id') %}
-          <div><a href="/documents/{{ cid }}/file" target="_blank">{{ c.filename or c.original_filename or ('Servis Sözleşmesi #' ~ cid) }}</a></div>
-          {% endfor %}
-        {% else %}
-          <span class="muted">Yüklenmemiş</span>
-        {% endif %}
-      </div>
+    <div class="doc-tools">
+      <input id="svc-doc-q" type="search" placeholder="Belge ara" />
+      <select id="svc-doc-type">
+        <option value="">Tüm türler</option>
+        <option value="siparis_formu">Sipariş Formu</option>
+        <option value="servis_sozlesmesi">Servis Sözleşmesi</option>
+        <option value="msa">MSA</option>
+      </select>
     </div>
-    {% endif %}
+    <div id="svc-doc-list"></div>
+    <div class="doc-pager">
+      <button type="button" class="btn ghost sm" id="svc-doc-prev">Önceki</button>
+      <span class="muted" id="svc-doc-page"></span>
+      <button type="button" class="btn ghost sm" id="svc-doc-next">Sonraki</button>
+    </div>
+    <script id="svc-doc-data" type="application/json">
+      [{% for d in svc_docs %}{% set did = d.id if d.id is defined else d.get('id') %}{% set dtype = (d.doc_type if d.doc_type is defined else d.get('doc_type')) or '' %}{% set fname = (d.original_filename if d.original_filename is defined else d.get('original_filename')) or (d.filename if d.filename is defined else d.get('filename')) or ('Belge #' ~ (did or '')) %}{"id": {{ did or 'null' }}, "doc_type": {{ dtype | tojson }}, "filename": {{ fname | tojson }}}{% if not loop.last %},{% endif %}{% endfor %}]
+    </script>
   </section>
 </div>
 
@@ -223,13 +216,12 @@
       <div class="field">
         <label>Durum</label>
         <select name="status">
-          {% for val, label in (statuses or []) %}
-          <option value="{{ val }}" {% if cur_status == val %}selected{% endif %}>{{ label }} ({{ val }})</option>
-          {% endfor %}
-          {% if cur_status not in ((statuses or []) | map(attribute=0) | list) and cur_status != '—' %}
           <option value="{{ cur_status }}" selected>{{ cur_status }}</option>
+          {% if next_status %}
+          <option value="{{ next_status[0] }}">{{ next_status[1] }}</option>
           {% endif %}
         </select>
+        <span class="muted" style="font-size:.78rem">Yalnızca bir sonraki adıma geçilebilir. Geri alma kapalıdır.</span>
       </div>
 
       <div class="field">
@@ -293,6 +285,26 @@
       </div>
 
       <div class="field">
+        <label for="teklif_giris_tarihi">Teklif Giriş Tarihi</label>
+        <input type="date" id="teklif_giris_tarihi" name="teklif_giris_tarihi" value="{{ row.teklif_giris_tarihi or '' }}" />
+      </div>
+      <div class="field">
+        <label for="kurulum_baslangic_tarihi">Kurulum başlangıç tarihi</label>
+        <input type="date" name="kurulum_baslangic_tarihi" value="{{ row.kurulum_baslangic_tarihi or '' }}" />
+      </div>
+      <div class="field">
+        <label for="kurulum_tamamlanma_tarihi">Kurulum tamamlanma tarihi</label>
+        <input type="date" name="kurulum_tamamlanma_tarihi" value="{{ row.kurulum_tamamlanma_tarihi or '' }}" />
+      </div>
+      <div class="field">
+        <label for="handover_kabul_tarihi">Handover kabul tarihi</label>
+        <input type="date" name="handover_kabul_tarihi" value="{{ row.handover_kabul_tarihi or '' }}" />
+      </div>
+      <div class="field">
+        <label for="faturalama_tarihi">Faturalama tarihi</label>
+        <input type="date" name="faturalama_tarihi" value="{{ row.faturalama_tarihi or '' }}" />
+      </div>
+      <div class="field">
         <label for="tahmini_kurulum_tarihi">Tahmini Kurulum Tarihi</label>
         <input
           type="date"
@@ -312,22 +324,44 @@
     <div class="panel-head"><h2>AccMnger, Teknik & Kurulum Bilgilerini Düzenle</h2></div>
     <div class="srv-form-grid">
       <div class="field">
-        <label>AccMnger</label>
-        <input type="text" name="acc_mnger" value="{{ row.acc_mnger or '' }}" placeholder="Hesap yöneticisi" />
+        <label>Hesap Yöneticisi</label>
+        <select name="acc_mnger">
+          <option value="">— Seçin —</option>
+          {% for item in account_managers or [] %}
+          <option value="{{ item.full_name }}" {% if row.acc_mnger == item.full_name %}selected{% endif %}>
+            {{ item.full_name }}
+          </option>
+          {% endfor %} {% if row.acc_mnger and row.acc_mnger not in (account_managers or []) | map(attribute='full_name')
+          %}
+          <option value="{{ row.acc_mnger }}" selected>{{ row.acc_mnger }}</option>
+          {% endif %}
+        </select>
       </div>
 
       <div class="field">
-        <label>Satış Kanalı</label>
-        <input
-          type="text"
-          name="sales_channel"
-          value="{{ row.sales_channel or '' }}"
-          placeholder="Örn: Direkt Satış, Bayi" />
+        <label>Partner</label>
+        <select name="sales_channel">
+          <option value="">— Seçin —</option>
+          {% for item in partners or [] %}
+          <option value="{{ item.name }}" {% if row.sales_channel == item.name %}selected{% endif %}>
+            {{ item.name }}
+          </option>
+          {% endfor %} {% if row.sales_channel and row.sales_channel not in (partners or []) | map(attribute='name') %}
+          <option value="{{ row.sales_channel }}" selected>{{ row.sales_channel }}</option>
+          {% endif %}
+        </select>
       </div>
 
       <div class="field">
         <label>Sağlayıcı</label>
-        <input type="text" name="provider_code" value="{{ row.provider_code or '' }}" />
+        <select name="provider_code">
+          <option value="">— Seçin —</option>
+          {% for item in providers or [] %}
+          <option value="{{ item.code }}" {% if row.provider_code == item.code %}selected{% endif %}>
+            {{ item.name }} ({{ item.code }})
+          </option>
+          {% endfor %}
+        </select>
       </div>
 
       <div class="field">
@@ -363,8 +397,44 @@
       </div>
 
       <div class="field">
-        <label>Statik IP / Havuz</label>
+        <label>IP Kaynağı</label>
+        <select name="ip_source">
+          {% set ip_src = row.ip_source or '' %}
+          <option value="" {% if not ip_src %}selected{% endif %}>—</option>
+          <option value="verme" {% if ip_src == 'verme' %}selected{% endif %}>Verme</option>
+          <option value="if" {% if ip_src == 'if' %}selected{% endif %}>IF</option>
+          <option value="tedarikci" {% if ip_src == 'tedarikci' %}selected{% endif %}>Tedarikçi</option>
+        </select>
+      </div>
+
+      <div class="field">
+        <label>IF Havuz IP</label>
+        <select name="ip_pool_id">
+          <option value="">— Atanmış değilse ilk müsait —</option>
+          {% for ip in ip_pool_available or [] %}
+          <option value="{{ ip.id }}">{{ ip.address }}</option>
+          {% endfor %}
+        </select>
+      </div>
+
+      <div class="field">
+        <label>Atanan IP</label>
         <input type="text" name="assigned_ip" value="{{ row.assigned_ip or '' }}" />
+      </div>
+
+      <div class="field">
+        <label>Tedarikçi Devre No</label>
+        <input type="text" name="tedarikci_devre_no" value="{{ row.tedarikci_devre_no or '' }}" />
+      </div>
+
+      <div class="field">
+        <label>P2P Tipi</label>
+        <select name="p2p_circuit_type">
+          {% set p2p_tip = row.p2p_circuit_type or '' %}
+          <option value="">—</option>
+          <option value="Şİ" {% if p2p_tip == 'Şİ' %}selected{% endif %}>Şİ</option>
+          <option value="ŞA" {% if p2p_tip == 'ŞA' %}selected{% endif %}>ŞA</option>
+        </select>
       </div>
 
       <div class="field">
@@ -373,8 +443,8 @@
       </div>
 
       <div class="field">
-        <label>Hat No</label>
-        <input type="text" name="hat_no" value="{{ row.hat_no or '' }}" />
+        <label>İç Devre No</label>
+        <input type="text" name="hat_no" value="{{ row.hat_no or '' }}" placeholder="Handover'da boşsa üretilir" />
       </div>
 
       <div class="field">
@@ -404,6 +474,38 @@
     </div>
   </section>
 </form>
+
+<section class="panel srv-card" id="commercial-actions">
+  <div class="panel-head"><h2>Upgrade, Downgrade ve İptal</h2></div>
+  <div class="srv-form-grid">
+    <form method="post" action="/services/{{ row.id }}/commercial-change" enctype="multipart/form-data" class="field">
+      <label>Upgrade</label>
+      <input type="hidden" name="kind" value="upgrade" />
+      <input type="text" name="new_speed" placeholder="Yeni hız" required />
+      <input type="text" name="new_price" placeholder="Yeni fiyat" required />
+      <input type="date" name="transition_date" />
+      <input type="file" name="support_doc" accept=".pdf,.doc,.docx" required />
+      <button class="btn green" type="submit">Upgrade kaydet</button>
+    </form>
+    <form method="post" action="/services/{{ row.id }}/commercial-change" enctype="multipart/form-data" class="field">
+      <label>Downgrade</label>
+      <input type="hidden" name="kind" value="downgrade" />
+      <input type="text" name="new_speed" placeholder="Yeni hız" required />
+      <input type="text" name="new_price" placeholder="Yeni fiyat" required />
+      <input type="date" name="transition_date" />
+      <input type="file" name="support_doc" accept=".pdf,.doc,.docx" required />
+      <button class="btn" type="submit">Downgrade kaydet</button>
+    </form>
+    <form method="post" action="/services/{{ row.id }}/cancel" enctype="multipart/form-data" class="field">
+      <label>İptal</label>
+      <textarea name="reason" rows="3" placeholder="İptal nedeni" required></textarea>
+      <input type="date" name="cancel_date" />
+      <input type="file" name="support_doc" accept=".pdf,.doc,.docx" required />
+      <button class="btn" type="submit" style="background:#b91c1c">İptali tamamla</button>
+    </form>
+  </div>
+  <p class="muted" style="margin:12px 0 0;max-width:68ch">Faturalamadaki upgrade ve downgrade ayı böler: eski hız ve fiyat ay başından geçiş gününe kadar, yeni hız ve fiyat geçiş gününden ay sonuna kadar. İptal, ay başından iptal gününe kadar kıst yazar; ceza ve donanım ayrı ürün olarak kalır, atanmış IP havuza döner.</p>
+</section>
 
 {% if sale.status_logs %}
 <section class="panel srv-card">
@@ -478,6 +580,10 @@
     flex-direction: column;
     gap: 8px;
   }
+  .doc-tools { display: flex; gap: 8px; flex-wrap: wrap; margin-bottom: 10px; }
+  .doc-tools input, .doc-tools select { min-width: 160px; }
+  .doc-pager { display: flex; gap: 8px; align-items: center; margin-top: 10px; }
+  .doc-row { display: flex; justify-content: space-between; gap: 10px; padding: 8px 0; border-bottom: 1px solid rgba(128,128,128,.15); }
   .srv-log-row {
     display: flex;
     justify-content: space-between;
@@ -515,6 +621,44 @@
     if (btn) btn.textContent = shouldEdit ? "Önizlemeye Dön" : "Düzenle";
   }
   const hasError = {{ 'true' if error else 'false' }};
+  (function () {
+    const raw = document.getElementById("svc-doc-data");
+    const list = document.getElementById("svc-doc-list");
+    if (!raw || !list) return;
+    let docs = [];
+    try { docs = JSON.parse(raw.textContent || "[]"); } catch (_) { docs = []; }
+    const labels = { siparis_formu: "Sipariş Formu", servis_sozlesmesi: "Servis Sözleşmesi", sozlesme: "Sözleşme", msa: "MSA" };
+    const qEl = document.getElementById("svc-doc-q");
+    const typeEl = document.getElementById("svc-doc-type");
+    const pageEl = document.getElementById("svc-doc-page");
+    let page = 1;
+    const size = 12;
+    function render() {
+      const q = (qEl.value || "").toLocaleLowerCase("tr");
+      const kind = typeEl.value;
+      const matched = docs.filter((doc) => {
+        const blob = ((doc.filename || "") + " " + (labels[doc.doc_type] || doc.doc_type || "")).toLocaleLowerCase("tr");
+        if (q && !blob.includes(q)) return false;
+        if (kind === "servis_sozlesmesi") return ["servis_sozlesmesi", "sozlesme", "ek_sozlesme"].includes(doc.doc_type);
+        if (kind && doc.doc_type !== kind && !(kind === "msa" && ["msa", "framework_contract", "cerceve_sozlesmesi"].includes(doc.doc_type))) return false;
+        return true;
+      });
+      const pages = Math.max(1, Math.ceil(matched.length / size));
+      page = Math.min(page, pages);
+      const slice = matched.slice((page - 1) * size, page * size);
+      list.innerHTML = slice.length ? slice.map((doc) => {
+        const label = labels[doc.doc_type] || doc.doc_type || "Belge";
+        const link = doc.id ? `<a class="btn ghost sm" href="/documents/${doc.id}/file" target="_blank">Görüntüle</a>` : "";
+        return `<div class="doc-row"><div><strong>${label}</strong><div class="muted">${doc.filename || ""}</div></div>${link}</div>`;
+      }).join("") : '<p class="muted">Eşleşen belge yok.</p>';
+      pageEl.textContent = matched.length ? `${page} / ${pages} · ${matched.length}` : "0";
+    }
+    qEl.addEventListener("input", () => { page = 1; render(); });
+    typeEl.addEventListener("change", () => { page = 1; render(); });
+    document.getElementById("svc-doc-prev").addEventListener("click", () => { page = Math.max(1, page - 1); render(); });
+    document.getElementById("svc-doc-next").addEventListener("click", () => { page += 1; render(); });
+    render();
+  })();
   if (hasError) {
     document.addEventListener("DOMContentLoaded", () => toggleEditMode(true));
   }

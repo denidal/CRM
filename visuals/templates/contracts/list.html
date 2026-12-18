@@ -2,22 +2,26 @@
 <div class="page-head">
   <div>
     <h1>Sözleşmeler</h1>
-    <p class="page-meta">Müşteri altına bağlı hizmet sözleşmeleri</p>
+    <p class="page-meta">{{ total or 0 }} kayıt · sayfa {{ page or 1 }} / {{ pages or 1 }}</p>
   </div>
-  <a class="btn green" href="/contracts/new">+ Yeni sözleşme</a>
+  <a class="btn green" href="/servisler/new">+ Yeni servis</a>
 </div>
 
 <div class="toolbar">
   <form method="get" action="/contracts" style="display: flex; gap: 0.5rem; flex-wrap: wrap; flex: 1">
+    <input type="search" name="q" value="{{ q or '' }}" placeholder="Müşteri, sözleşme, hız" />
     <select name="type">
       <option value="">Tüm tipler</option>
-      <option value="internet" {% if type="" ="internet" %}selected{% endif %}>İnternet</option>
-      <option value="hotspot" {% if type="" ="hotspot" %}selected{% endif %}>Hotspot</option>
-      <option value="interfiber" {% if type="" ="interfiber" %}selected{% endif %}>Interfiber</option>
+      <option value="internet" {% if type == "internet" %}selected{% endif %}>İnternet</option>
+      <option value="hotspot" {% if type == "hotspot" %}selected{% endif %}>Hotspot</option>
+      <option value="p2p" {% if type == "p2p" %}selected{% endif %}>P2P</option>
     </select>
-    <label class="muted" style="display: flex; align-items: center; gap: 0.35rem">
-      <input type="checkbox" name="urgent" value="1" {% if urgent %}checked{% endif %} /> Acil (&lt;60 gün)
-    </label>
+    <select name="status">
+      <option value="">Tüm durumlar</option>
+      {% for key in ["teklif", "kurulum", "handover", "satis_onay", "faturalama", "iptal"] %}
+      <option value="{{ key }}" {% if status == key %}selected{% endif %}>{{ key }}</option>
+      {% endfor %}
+    </select>
     <button class="btn ghost" type="submit">Filtrele</button>
   </form>
 </div>
@@ -47,13 +51,11 @@
         <td>{{ row.sozlesme_no or ('#' ~ row.id) }}</td>
         <td>{{ row.baslangic_label }}</td>
         <td>
-          <span class="badge {% if row.contract_durum=='onaylandı' %}ok{% else %}warn{% endif %}"
-            >{{ row.contract_durum or row.status }}</span
-          >
+          <span class="badge blue">{{ row.contract_durum or row.status }}</span>
         </td>
         <td>
           <div class="actions">
-            <a class="btn sm ghost" href="/contracts/{{ row.id }}/edit">Düzenle</a>
+            <a class="btn sm ghost" href="/services/{{ row.id }}#service-documents">Kart</a>
             <a class="btn sm" href="/customers/{{ row.customer_id }}">Müşteri</a>
           </div>
         </td>
@@ -66,4 +68,14 @@
     </tbody>
   </table>
 </section>
+{% if pages and pages > 1 %}
+<div class="toolbar">
+  {% if page > 1 %}
+  <a class="btn ghost sm" href="/contracts?q={{ q or '' }}&type={{ type or '' }}&status={{ status or '' }}&page={{ page - 1 }}">Önceki</a>
+  {% endif %}
+  {% if page < pages %}
+  <a class="btn ghost sm" href="/contracts?q={{ q or '' }}&type={{ type or '' }}&status={{ status or '' }}&page={{ page + 1 }}">Sonraki</a>
+  {% endif %}
+</div>
+{% endif %}
 {% endblock %}

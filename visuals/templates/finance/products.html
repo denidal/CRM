@@ -186,9 +186,31 @@
 
   .catalog-page .two-col-grid {
     display: grid;
-    grid-template-columns: repeat(auto-fit, minmax(340px, 1fr));
+    grid-template-columns: 1fr;
     gap: 1.25rem;
     margin-bottom: 1.35rem;
+  }
+
+  .catalog-page .tariff-tab,
+  .catalog-page .catalog-panel {
+    display: none;
+    border-top: 1px solid var(--border-soft);
+  }
+  .catalog-page .tariff-tab.active,
+  .catalog-page .catalog-panel.active {
+    display: block;
+  }
+  .catalog-page .catalog-tabs {
+    display: flex;
+    gap: 0.35rem;
+    flex-wrap: wrap;
+    margin: 0 0 1rem;
+  }
+
+  .catalog-page .tariff-tab h3 {
+    margin: 0.85rem 1.25rem 0;
+    font-size: 1rem;
+    color: var(--text-main);
   }
 
   .catalog-page .add-row-bar {
@@ -298,7 +320,6 @@
           style="min-width: 190px"
           placeholder="Hız, U veya /subnet ara..."
           oninput="filterCatalogRows()" />
-        <a class="btn ghost" href="/finance">Finans Paneli</a>
         <button type="submit" class="btn primary">Tüm Fiyatları Kaydet</button>
       </div>
     </div>
@@ -323,25 +344,27 @@
       </div>
     </div>
 
-    <!-- TABLO-1: Sekmeli Hizmet Tarifeleri -->
-    <section class="cat-card">
+    <div class="pill-tabs catalog-tabs" id="catalog-tabs">
+      <button type="button" class="pill-tab active" data-tab="metro">Metro Ethernet</button>
+      <button type="button" class="pill-tab" data-tab="wifi">WiFi İnternet</button>
+      <button type="button" class="pill-tab" data-tab="p2p">P2P Kapasite</button>
+      <button type="button" class="pill-tab" data-tab="mpls">MPLS VPN</button>
+      <button type="button" class="pill-tab" data-tab="vpn">VPN</button>
+      <button type="button" class="pill-tab" data-tab="ddos">DDOS</button>
+      <button type="button" class="pill-tab" data-tab="kabin">Sunucu Barındırma Hizmeti</button>
+      <button type="button" class="pill-tab" data-tab="ip">IP Satin Alma</button>
+      <button type="button" class="pill-tab" data-tab="extra">Tek seferlik</button>
+    </div>
+
+    <section class="cat-card" data-catalog-panel="metro wifi p2p mpls vpn ddos">
       <div class="cat-card-head">
-        <h2>Tablo-1: Hız &amp; Taahhüt Tarifeleri</h2>
-        <div class="pill-tabs" role="tablist">
-          <button type="button" class="pill-tab active" id="btn-metro" onclick="switchTab('metro')">
-            Metro Ethernet
-          </button>
-          <button type="button" class="pill-tab" id="btn-wifi" onclick="switchTab('wifi')">WiFi İnternet</button>
-          <button type="button" class="pill-tab" id="btn-p2p" onclick="switchTab('p2p')">P2P Kapasite</button>
-          <button type="button" class="pill-tab" id="btn-mpls" onclick="switchTab('mpls')">MPLS VPN</button>
-          <button type="button" class="pill-tab" id="btn-vpn" onclick="switchTab('vpn')">VPN</button>
-          <button type="button" class="pill-tab" id="btn-ddos" onclick="switchTab('ddos')">DDOS</button>
-        </div>
+        <h2>Hız ve taahhüt</h2>
       </div>
 
       <div class="cat-table-wrap">
         <!-- METRO ETHERNET -->
-        <div id="tab-metro" class="tariff-tab">
+        <div id="tab-metro" class="tariff-tab active">
+          <h3>Metro Ethernet</h3>
           <table class="cat-table">
             <thead>
               <tr>
@@ -391,7 +414,8 @@
         </div>
 
         <!-- WİFİ İNTERNET -->
-        <div id="tab-wifi" class="tariff-tab" style="display: none">
+        <div id="tab-wifi" class="tariff-tab">
+          <h3>WiFi İnternet</h3>
           <table class="cat-table">
             <thead>
               <tr>
@@ -441,7 +465,8 @@
         </div>
 
         <!-- P2P KAPASİTE -->
-        <div id="tab-p2p" class="tariff-tab" style="display: none">
+        <div id="tab-p2p" class="tariff-tab">
+          <h3>P2P Kapasite</h3>
           <table class="cat-table">
             <thead>
               <tr>
@@ -491,7 +516,8 @@
         </div>
 
         <!-- MPLS VPN -->
-        <div id="tab-mpls" class="tariff-tab" style="display: none">
+        <div id="tab-mpls" class="tariff-tab">
+          <h3>MPLS VPN</h3>
           <table class="cat-table">
             <thead>
               <tr>
@@ -541,7 +567,8 @@
         </div>
 
         <!-- VPN -->
-        <div id="tab-vpn" class="tariff-tab" style="display: none">
+        <div id="tab-vpn" class="tariff-tab">
+          <h3>VPN</h3>
           <table class="cat-table">
             <thead>
               <tr>
@@ -591,7 +618,8 @@
         </div>
 
         <!-- DDOS -->
-        <div id="tab-ddos" class="tariff-tab" style="display: none">
+        <div id="tab-ddos" class="tariff-tab">
+          <h3>DDOS</h3>
           <table class="cat-table">
             <thead>
               <tr>
@@ -641,7 +669,6 @@
         </div>
       </div>
 
-      <!-- YENİ HIZ / ÜRÜN EKLEME ÇUBUĞU -->
       <div class="add-row-bar">
         <strong style="font-size: 0.85rem; color: #334155">Yeni Hız / Ürün Ekle:</strong>
         <select id="new_speed_group">
@@ -664,9 +691,10 @@
     <!-- TABLO-2 VE TABLO-3 YAN YANA -->
     <div class="two-col-grid">
       <!-- KABİN U -->
-      <section class="cat-card" style="margin-bottom: 0">
+      <section class="cat-card catalog-panel" data-catalog-panel="kabin" style="margin-bottom: 0">
         <div class="cat-card-head">
-          <h2>Tablo-2: Kabin U Barındırma</h2>
+          <h2>Tablo-2: Sunucu Barındırma Hizmeti</h2>
+          <span style="font-size: 0.82rem; color: var(--text-muted)">Kabin U, örn. 8U — yalnızca bu bölüm</span>
         </div>
         <div class="cat-table-wrap">
           <table class="cat-table">
@@ -704,9 +732,9 @@
       </section>
 
       <!-- IP BLOK -->
-      <section class="cat-card" style="margin-bottom: 0">
+      <section class="cat-card catalog-panel" data-catalog-panel="ip" style="margin-bottom: 0">
         <div class="cat-card-head">
-          <h2>Tablo-3: IP Blok / Subnet</h2>
+          <h2>Tablo-3: IP Satınalma ve IP Kiralama Hizmeti</h2>
         </div>
         <div class="cat-table-wrap">
           <table class="cat-table">
@@ -746,9 +774,9 @@
     </div>
 
     <!-- EKSTRA / ÖZEL ÜRÜN & HİZMET KALEMLERİ -->
-    <section class="cat-card">
+    <section class="cat-card catalog-panel" data-catalog-panel="extra">
       <div class="cat-card-head">
-        <h2>Tablo-4: Tek Seferlik &amp; Ek Ürün / Hizmet Kalemleri</h2>
+        <h2>Tek seferlik ve ek kalemler</h2>
         <span style="font-size: 0.82rem; color: var(--text-muted)"
           >Kurulum aktivasyon, fatura altı indirim, damga vergisi, taahhüt iptal, donanım satışı ve özel kalemler</span
         >
@@ -873,17 +901,27 @@
     updateCatalogKpis();
   }
 
+  const SPEED_TABS = ["metro", "wifi", "p2p", "mpls", "vpn", "ddos"];
+
   function switchTab(tabName) {
-    document.querySelectorAll(".tariff-tab").forEach((el) => (el.style.display = "none"));
-    TARIFF_GROUPS.forEach((t) => {
-      const btn = document.getElementById("btn-" + t);
-      if (btn) btn.className = "pill-tab";
+    document.querySelectorAll(".tariff-tab").forEach((el) => {
+      el.classList.toggle("active", el.id === "tab-" + tabName);
+      el.style.display = "";
     });
-    const tabEl = document.getElementById("tab-" + tabName);
-    const activeBtn = document.getElementById("btn-" + tabName);
-    if (tabEl) tabEl.style.display = "block";
-    if (activeBtn) activeBtn.className = "pill-tab active";
+    document.querySelectorAll(".catalog-panel").forEach((el) => {
+      el.classList.toggle("active", el.dataset.catalogPanel === tabName);
+    });
+    document.querySelectorAll("[data-catalog-panel='metro wifi p2p mpls vpn ddos']").forEach((el) => {
+      el.hidden = !SPEED_TABS.includes(tabName);
+    });
+    document.querySelectorAll("#catalog-tabs .pill-tab").forEach((btn) => {
+      btn.classList.toggle("active", btn.dataset.tab === tabName);
+    });
   }
+
+  document.querySelectorAll("#catalog-tabs .pill-tab").forEach((btn) => {
+    btn.addEventListener("click", () => switchTab(btn.dataset.tab));
+  });
 
   function slugKey(raw) {
     return (raw || "")

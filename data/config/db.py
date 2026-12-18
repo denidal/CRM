@@ -120,6 +120,22 @@ def _ensure_columns(engine: Engine) -> None:
         "ALTER TABLE service_sales ADD COLUMN IF NOT EXISTS product_id INTEGER",
         "ALTER TABLE service_sales ADD COLUMN IF NOT EXISTS taahhut_suresi VARCHAR(30)",
         "ALTER TABLE service_sales ADD COLUMN IF NOT EXISTS catalog_price_key VARCHAR(100)",
+        "ALTER TABLE service_sales ADD COLUMN IF NOT EXISTS ip_source VARCHAR(20)",
+        "ALTER TABLE service_sales ADD COLUMN IF NOT EXISTS tedarikci_devre_no VARCHAR(80)",
+        "ALTER TABLE service_sales ADD COLUMN IF NOT EXISTS p2p_circuit_type VARCHAR(10)",
+        "ALTER TABLE customer_addresses ADD COLUMN IF NOT EXISTS lokasyon_kodu VARCHAR(30)",
+        "ALTER TABLE service_sales ADD COLUMN IF NOT EXISTS teklif_giris_tarihi DATE",
+        "ALTER TABLE service_sales ADD COLUMN IF NOT EXISTS kurulum_baslangic_tarihi DATE",
+        "ALTER TABLE service_sales ADD COLUMN IF NOT EXISTS kurulum_tamamlanma_tarihi DATE",
+        "ALTER TABLE service_sales ADD COLUMN IF NOT EXISTS handover_kabul_tarihi DATE",
+        "ALTER TABLE service_sales ADD COLUMN IF NOT EXISTS faturalama_tarihi DATE",
+        "ALTER TABLE service_sales ADD COLUMN IF NOT EXISTS commercial_change_type VARCHAR(20)",
+        "ALTER TABLE service_sales ADD COLUMN IF NOT EXISTS commercial_change_date DATE",
+        "ALTER TABLE service_sales ADD COLUMN IF NOT EXISTS previous_fiyat NUMERIC(15,2)",
+        "ALTER TABLE service_sales ADD COLUMN IF NOT EXISTS previous_hiz VARCHAR(50)",
+        "ALTER TABLE service_sales ADD COLUMN IF NOT EXISTS prorated_amount NUMERIC(15,2)",
+        "ALTER TABLE service_sales ADD COLUMN IF NOT EXISTS billing_proration_note TEXT",
+        "ALTER TABLE service_sales ADD COLUMN IF NOT EXISTS iptal_nedeni TEXT",
     ]
     with engine.begin() as conn:
         for stmt in statements:

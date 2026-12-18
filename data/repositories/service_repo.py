@@ -18,7 +18,12 @@ class ServiceSaleRepository:
         stmt = (
             select(ServiceSale)
             .where(ServiceSale.customer_id == customer_id)
-            .options(selectinload(ServiceSale.pop))
+            .options(
+                selectinload(ServiceSale.pop),
+                selectinload(ServiceSale.location),
+                selectinload(ServiceSale.b_location),
+                selectinload(ServiceSale.documents),
+            )
             .order_by(ServiceSale.id.desc())
         )
         return list(self.db.scalars(stmt).all())
@@ -27,7 +32,12 @@ class ServiceSaleRepository:
         stmt = (
             select(ServiceSale)
             .where(ServiceSale.id == service_id)
-            .options(selectinload(ServiceSale.pop))
+            .options(
+                selectinload(ServiceSale.pop),
+                selectinload(ServiceSale.location),
+                selectinload(ServiceSale.b_location),
+                selectinload(ServiceSale.documents),
+            )
         )
         return self.db.scalars(stmt).first()
 

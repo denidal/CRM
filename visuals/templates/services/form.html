@@ -352,16 +352,9 @@
 
     <div class="field">
       <label>Durum</label>
-      <select name="durum">
-        <option value="teklif">Teklif</option>
-        <option value="kurulum">Kurulum</option>
-        <option value="upgrade/downgrade">Upgrade / Downgrade</option>
-        <option value="handover">Handover</option>
-        <option value="acc_mnger_onay">Acc Mnger Onay</option>
-        <option value="onaylandı" selected>Faturalanan (Aktif)</option>
-        <option value="iptal">İptal</option>
-        <option value="deaktif">Deaktif</option>
-      </select>
+      <input type="hidden" name="durum" value="teklif" />
+      <input type="text" value="Teklif" readonly />
+      <div class="muted" style="font-size: 0.8rem">Yeni kayıt teklif olarak saklanır. Onay kaydetmede verilmez.</div>
     </div>
   </div>
 
@@ -461,8 +454,12 @@
       <input type="text" name="p2p_circuit_detail" id="p2p_circuit_detail" placeholder="Devre / erişim detayı" />
     </div>
     <div class="field" id="p2p_circuit_type_wrap" style="display: none">
-      <label for="p2p_circuit_type">P2P Devre Tipi</label>
-      <input type="text" name="p2p_circuit_type" id="p2p_circuit_type" placeholder="Örn: L2 Point-to-Point" />
+      <label for="p2p_circuit_type">P2P Devre Tipi (Şİ / ŞA) *</label>
+      <select name="p2p_circuit_type" id="p2p_circuit_type">
+        <option value="">— Şİ veya ŞA —</option>
+        <option value="Şİ">Şİ (şehir içi)</option>
+        <option value="ŞA">ŞA (şehirler arası)</option>
+      </select>
     </div>
   </div>
 
@@ -490,9 +487,9 @@
     </div>
   </div>
 
-  <!-- 5. TABLO-2 / TABLO-3: KABİN U VE IP BLOK -->
+  <!-- 5. TABLO-2 veya TABLO-3: yalnızca kendi L1 grubunda -->
   <div id="addons_subpanel" class="sub-panel" style="display: none">
-    <h3 style="margin: 0 0 10px 0">Kabin U ve IP Blok (Tablo-2 / Tablo-3)</h3>
+    <h3 id="addons_title" style="margin: 0 0 10px 0">Kabin U / IP Blok</h3>
     <div class="grid-2">
       <div class="field" id="kabin_u_wrap">
         <label>Kabin U (Tablo-2)</label>
@@ -536,28 +533,67 @@
     <input name="end_date" type="date" />
   </div>
 
+  <div id="ip_source_panel" class="sub-panel" style="display: none">
+    <h3 style="margin: 0 0 10px 0">IP Kaynağı</h3>
+    <div class="grid-3">
+      <div class="field">
+        <label for="ip_source">IP Kaynağı</label>
+        <select name="ip_source" id="ip_source" onchange="onIpSourceChange()">
+          <option value="verme">Verme (müşteri verir)</option>
+          <option value="if">IF (havuzdan ata)</option>
+          <option value="tedarikci">Tedarikçi</option>
+        </select>
+      </div>
+      <div class="field" id="ip_pool_wrap" style="display: none">
+        <label for="ip_pool_id">IF Havuz IP</label>
+        <select name="ip_pool_id" id="ip_pool_id">
+          <option value="">— İlk müsait adresi ata —</option>
+          {% for ip in ip_pool_available or [] %}
+          <option value="{{ ip.id }}">{{ ip.address }}</option>
+          {% endfor %}
+        </select>
+      </div>
+      <div class="field" id="manual_ip_wrap">
+        <label for="assigned_ip">Müşteri IP (verme)</label>
+        <input type="text" name="assigned_ip" id="assigned_ip" placeholder="Opsiyonel" />
+      </div>
+    </div>
+    <p class="muted" style="margin: 0; font-size: 0.82rem">
+      Tedarikçi seçilince sağlayıcı listesindeki şirket adı zorunludur. IF seçilince müsait havuz adresi servise yazılır.
+    </p>
+  </div>
+
   <!-- 7. ACCMNGER & KURULUM -->
   <div id="accmnger_install_section" class="sub-panel">
     <h3 style="margin: 0 0 10px 0">AccMnger ve Kurulum Bilgileri</h3>
     <div class="grid-3">
       <div class="field">
-        <label>AccMnger</label>
-        <input type="text" name="acc_mnger" id="acc_mnger" placeholder="Account Manager adı soyadı" />
+        <label for="acc_mnger">Hesap Yöneticisi</label>
+        <select name="acc_mnger" id="acc_mnger">
+          <option value="">— Seçin —</option>
+          {% for row in account_managers or [] %}
+          <option value="{{ row.full_name }}">{{ row.full_name }}</option>
+          {% endfor %}
+        </select>
       </div>
 
       <div class="field">
-        <label>Satış Kanalı</label>
-        <input type="text" name="sales_channel" id="sales_channel" placeholder="Direkt Satış, partner adı vb." />
+        <label for="sales_channel">Partner</label>
+        <select name="sales_channel" id="sales_channel">
+          <option value="">— Seçin —</option>
+          {% for row in partners or [] %}
+          <option value="{{ row.name }}">{{ row.name }}</option>
+          {% endfor %}
+        </select>
       </div>
 
       <div class="field">
-        <label>Sağlayıcı</label>
+        <label for="provider_code">Sağlayıcı</label>
         <select name="provider_code" id="provider_code">
           <option value="">— Seçin —</option>
-          <option value="TT">TT</option>
-          <option value="VF">VF</option>
-          <option value="TSOL">TSOL</option>
-          <option value="TNET">TNET</option>
+          {% for row in providers or [] %}
+          <option value="{{ row.code }}">{{ row.name }} ({{ row.code }})</option>
+          {% endfor %}
         </select>
       </div>
     </div>
@@ -570,11 +606,17 @@
           {% for p in pops or [] %}
           <option value="{{ p.id }}">{{ p.pop_kodu }} — {{ p.pop_adi }}</option>
           {% endfor %}
-          <option value="POP1">POP1</option>
-          <option value="POP2">POP2</option>
         </select>
       </div>
+      <div class="field">
+        <label for="tedarikci_devre_no">Tedarikçi Devre No</label>
+        <input type="text" name="tedarikci_devre_no" id="tedarikci_devre_no" placeholder="Sağlayıcı devre numarası" />
+      </div>
     </div>
+    <p class="muted" style="margin: 8px 0 0; font-size: 0.82rem">
+      İç devre no handover durumuna geçince otomatik üretilir. Kayıtlar
+      <a href="/admin/masters">yönetim panelinden</a> gelir.
+    </p>
   </div>
 
   <!-- 8. SİPARİŞ FORMU VE SERVİS SÖZLEŞMESİ -->
@@ -694,6 +736,45 @@
         });
       }
     }
+
+    const defaultSpeeds = {
+      metro: [100, 200, 300, 500, 1000, 2000, 5000, 10000],
+      wifi: [50, 100, 150, 200, 300, 500],
+      p2p: [100, 250, 500, 1000],
+      mpls: [100, 250, 500, 1000, 2000],
+      vpn: [100, 250, 500, 1000],
+      ddos: [100, 300, 500, 1000, 5000],
+    };
+    Object.entries(defaultSpeeds).forEach(([group, speeds]) => {
+      speeds.forEach((speed) => {
+        const speedKey = String(speed);
+        if (!speedsByType[group][speedKey]) {
+          speedsByType[group][speedKey] = {
+            key: speedKey,
+            label: `${speed} Mbps`,
+            tarife: null,
+            p12: null,
+            p24: null,
+          };
+        }
+      });
+    });
+
+    const kabinKeys = new Set(kabinItems.map((item) => String(item.key).replace(/u$/i, "")));
+    [8, 14, 16, 21, 24, 42, 48, 81].forEach((u) => {
+      if (!kabinKeys.has(String(u))) {
+        kabinItems.push({ key: String(u), label: `${u}U`, price: 0 });
+      }
+    });
+    kabinItems.sort((a, b) => Number(String(a.key).replace(/u$/i, "")) - Number(String(b.key).replace(/u$/i, "")));
+
+    const ipKeys = new Set(ipItems.map((item) => String(item.key).replace(/^\//, "")));
+    ["32", "31", "30", "29", "28", "27", "26", "25", "24"].forEach((sub) => {
+      if (!ipKeys.has(sub)) {
+        ipItems.push({ key: sub, label: `/${sub}`, price: 0 });
+      }
+    });
+    ipItems.sort((a, b) => Number(b.key) - Number(a.key));
 
     return { speedsByType, kabinItems, ipItems };
   }
@@ -882,6 +963,14 @@
     window.syncAUcuFromInputs();
     refreshRelatedServiceOptions();
   };
+  window.onIpSourceChange = function () {
+    const source = document.getElementById("ip_source")?.value || "verme";
+    const poolWrap = document.getElementById("ip_pool_wrap");
+    const manualWrap = document.getElementById("manual_ip_wrap");
+    if (poolWrap) poolWrap.style.display = source === "if" ? "block" : "none";
+    if (manualWrap) manualWrap.style.display = source === "verme" ? "block" : "none";
+  };
+
   window.onL1ServiceChange = function () {
     const l1Sel = document.getElementById("l1_servis_adi");
     const billingSel = document.getElementById("billing_frequency");
@@ -892,8 +981,11 @@
     const speedSel = document.getElementById("speed_select");
     const commitWrap = document.getElementById("commitment_wrap");
     const addonsBox = document.getElementById("addons_subpanel");
+    const addonsTitle = document.getElementById("addons_title");
     const kabinWrap = document.getElementById("kabin_u_wrap");
     const ipWrap = document.getElementById("ip_blok_wrap");
+    const kabinSel = document.getElementById("kabin_u_select");
+    const ipSel = document.getElementById("ip_blok_select");
     const extraBox = document.getElementById("accmnger_install_section");
     const popWrap = document.getElementById("pop_wrap");
     const bUcuWrap = document.getElementById("b_ucu_wrap");
@@ -918,21 +1010,24 @@
     const isOneTime = source === "one_time";
     if (extraBox) extraBox.style.display = isOneTime ? "none" : "block";
 
+    if (kabinSel && source !== "tablo_2") kabinSel.value = "";
+    if (ipSel && source !== "tablo_3") ipSel.value = "";
+
     if (addonsBox) {
-      if (!l1Val || isOneTime) {
-        addonsBox.style.display = "none";
-      } else if (source === "tablo_2") {
+      if (source === "tablo_2") {
         addonsBox.style.display = "block";
+        if (addonsTitle) addonsTitle.textContent = "Sunucu Barındırma Hizmeti (Tablo-2)";
         if (kabinWrap) kabinWrap.style.display = "block";
         if (ipWrap) ipWrap.style.display = "none";
       } else if (source === "tablo_3") {
         addonsBox.style.display = "block";
+        if (addonsTitle) addonsTitle.textContent = "IP Satınalma / IP Kiralama Hizmeti (Tablo-3)";
         if (kabinWrap) kabinWrap.style.display = "none";
         if (ipWrap) ipWrap.style.display = "block";
       } else {
-        addonsBox.style.display = "block";
-        if (kabinWrap) kabinWrap.style.display = "block";
-        if (ipWrap) ipWrap.style.display = "block";
+        addonsBox.style.display = "none";
+        if (kabinWrap) kabinWrap.style.display = "none";
+        if (ipWrap) ipWrap.style.display = "none";
       }
     }
 
@@ -956,6 +1051,24 @@
     if (p2pBox) p2pBox.style.display = showMeIfP2p || showP2pCap ? "grid" : "none";
     if (p2pDetailWrap) p2pDetailWrap.style.display = showMeIfP2p ? "block" : "none";
     if (p2pTypeWrap) p2pTypeWrap.style.display = showP2pCap ? "block" : "none";
+    const circuitSel = document.getElementById("p2p_circuit_type");
+    if (circuitSel) circuitSel.required = Boolean(showP2pCap);
+
+    const ipPanel = document.getElementById("ip_source_panel");
+    const internetL1 = ["ME RS Internet Hizmeti", "ME IF Internet Hizmeti", "WIFI Internet Hizmeti"];
+    if (ipPanel) ipPanel.style.display = internetL1.includes(l1Val) ? "block" : "none";
+    const relatedChk = document.getElementById("is_related");
+    const relatedSel = document.getElementById("related_service_id");
+    if (l1Val === "ME IF Internet Hizmeti") {
+      if (relatedChk && !relatedChk.checked) {
+        relatedChk.checked = true;
+        window.onRelatedToggleChange();
+      }
+      if (relatedSel) relatedSel.required = true;
+    } else if (relatedSel) {
+      relatedSel.required = false;
+    }
+    if (typeof window.onIpSourceChange === "function") window.onIpSourceChange();
 
     if (speedSel) {
       speedSel.innerHTML = '<option value="">— Seçin —</option>';
@@ -1054,19 +1167,25 @@
 
     const kabinOpt = kabinSel && kabinSel.selectedIndex >= 0 ? kabinSel.options[kabinSel.selectedIndex] : null;
     const kabinAmount =
-      source !== "one_time" && kabinSel && kabinSel.value && kabinOpt ? (toNum(kabinOpt.dataset.price) ?? 0) : 0;
-    if (kabinAmount !== 0) {
-      parts.push(`Tablo-2 Kabin (${kabinOpt.dataset.label || kabinSel.value}): ${fmtTL(kabinAmount)}`);
+      source === "tablo_2" && kabinSel && kabinSel.value && kabinOpt ? (toNum(kabinOpt.dataset.price) ?? 0) : 0;
+    if (source === "tablo_2" && kabinSel && kabinSel.value) {
+      baseAmount = kabinAmount;
+      const uLabel = kabinOpt?.dataset.label || kabinSel.value;
+      if (speedInput) speedInput.value = uLabel;
+      parts.push(`Tablo-2 Sunucu Barındırma (${uLabel}): ${fmtTL(kabinAmount)}`);
     }
 
     const ipOpt = ipSel && ipSel.selectedIndex >= 0 ? ipSel.options[ipSel.selectedIndex] : null;
     const ipAmount =
-      source !== "one_time" && ipSel && ipSel.value && ipOpt ? (toNum(ipOpt.dataset.price) ?? 0) : 0;
-    if (ipAmount !== 0) {
-      parts.push(`Tablo-3 IP (${ipOpt.dataset.label || ipSel.value}): ${fmtTL(ipAmount)}`);
+      source === "tablo_3" && ipSel && ipSel.value && ipOpt ? (toNum(ipOpt.dataset.price) ?? 0) : 0;
+    if (source === "tablo_3" && ipSel && ipSel.value) {
+      baseAmount = ipAmount;
+      const ipLabel = ipOpt?.dataset.label || ipSel.value;
+      if (speedInput) speedInput.value = ipLabel;
+      parts.push(`Tablo-3 IP (${ipLabel}): ${fmtTL(ipAmount)}`);
     }
 
-    const unitTotal = baseAmount + kabinAmount + ipAmount;
+    const unitTotal = baseAmount;
     catalogSourceLabel = parts.length ? parts.join(" + ") : "Seçim bekleniyor";
 
     if (source && unitPriceInput) {

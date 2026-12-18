@@ -31,6 +31,7 @@ class CustomerAddress(Base):
     dis_kapi_no: Mapped[Optional[str]] = mapped_column(String(50), nullable=True)
     ic_kapi_no: Mapped[Optional[str]] = mapped_column(String(50), nullable=True)
     adres_kodu: Mapped[Optional[str]] = mapped_column(String(50), nullable=True)
+    lokasyon_kodu: Mapped[Optional[str]] = mapped_column(String(30), nullable=True, index=True)
     posta_kodu: Mapped[Optional[str]] = mapped_column(String(20), nullable=True)
     is_primary: Mapped[bool] = mapped_column(Boolean, nullable=False, default=False)
 

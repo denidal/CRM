@@ -5,7 +5,8 @@
     <div class="page-meta">Toplam {{ total_count }} müşteri</div>
   </div>
   <div class="toolbar" style="margin: 0">
-    <a class="btn green" href="/customers?export=simple">Excel Dışa Aktar</a>
+    <a class="btn green" href="/customers/export">Müşteriler Excel (.xlsx)</a>
+    <a class="btn" href="/servisler/export">Servisler Excel (.xlsx)</a>
     <a class="btn" href="/customers/new">+ Yeni Müşteri</a>
   </div>
 </div>
@@ -125,6 +126,9 @@
                   Sözleşme
                 </a>
                 <a class="btn ghost sm" href="/services/{{ srv.id }}">Detayları Gör</a>
+                <a class="btn ghost sm" href="/services/{{ srv.id }}#commercial-actions">Upgrade</a>
+                <a class="btn ghost sm" href="/services/{{ srv.id }}#commercial-actions">Downgrade</a>
+                <a class="btn ghost sm" href="/services/{{ srv.id }}#commercial-actions">İptal</a>
               </div>
             </div>
             {% endfor %} {% else %}
@@ -168,6 +172,9 @@
                   Sözleşme
                 </a>
                 <a class="btn ghost sm" href="/services/{{ srv.id }}">Detayları Gör</a>
+                <a class="btn ghost sm" href="/services/{{ srv.id }}#commercial-actions">Upgrade</a>
+                <a class="btn ghost sm" href="/services/{{ srv.id }}#commercial-actions">Downgrade</a>
+                <a class="btn ghost sm" href="/services/{{ srv.id }}#commercial-actions">İptal</a>
               </div>
             </div>
             {% endfor %}
@@ -200,6 +207,9 @@
               Sözleşme
             </a>
             <a class="btn ghost sm" href="/services/{{ srv.id }}">Detayları Gör</a>
+            <a class="btn ghost sm" href="/services/{{ srv.id }}#commercial-actions">Upgrade</a>
+            <a class="btn ghost sm" href="/services/{{ srv.id }}#commercial-actions">Downgrade</a>
+            <a class="btn ghost sm" href="/services/{{ srv.id }}#commercial-actions">İptal</a>
           </div>
         </div>
         {% endfor %} {% else %}
@@ -242,6 +252,7 @@
     gap: 12px;
     padding: 10px 14px;
     min-height: 44px;
+    flex-wrap: wrap;
   }
   .customer-row {
     background: transparent;
@@ -298,9 +309,12 @@
     font-size: 0.85rem;
   }
   .tree-actions {
-    flex-shrink: 0;
+    flex-shrink: 1;
     justify-content: flex-end;
+    flex-wrap: wrap;
+    gap: 6px;
   }
+  .tree-row:hover { background: rgba(67, 56, 202, 0.04); }
   .service-dot {
     opacity: 0.6;
   }

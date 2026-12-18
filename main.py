@@ -47,6 +47,15 @@ async def lifespan(app: FastAPI):
 
         init_engines()
         print("[startup] DB bağlantıları hazır")
+        try:
+            from data.config.db import SessionLocal
+            from system.services.master_data_service import MasterDataService
+
+            with SessionLocal() as session:
+                MasterDataService(session).ensure_schema()
+            print("[startup] master tablolar hazır")
+        except Exception as exc:  # noqa: BLE001
+            print(f"[startup] master şema uyarı: {exc}")
     except Exception as exc:  # noqa: BLE001
         print(f"[startup] DB uyarı: {exc}")
 

@@ -18,6 +18,7 @@ from data.repositories.customer_repo import CustomerRepository
 from data.repositories.service_repo import ServiceSaleRepository
 from system.domain.service_hierarchy import (
     L1_CATALOG_RULES,
+    assert_if_customer_code,
     assert_service_under_customer,
     format_service_display_name,
     next_if_location_code,
@@ -62,6 +63,9 @@ def sale_dict(s: ServiceSale) -> dict[str, Any]:
         "port_id": s.port_id,
         "ip_ownership": s.ip_ownership,
         "assigned_ip": s.assigned_ip,
+        "ip_source": getattr(s, "ip_source", None),
+        "tedarikci_devre_no": getattr(s, "tedarikci_devre_no", None),
+        "p2p_circuit_type": getattr(s, "p2p_circuit_type", None),
         "l1_servis_adi": s.l1_servis_adi,
         "billing_frequency": s.billing_frequency,
         "servis_gosterim_adi": s.servis_gosterim_adi,
@@ -123,6 +127,13 @@ class ServiceSaleService:
 
     def ensure_schema(self) -> None:
         """Yeni tablo ve sütunların veritabanında mevcut olmasını sağlar."""
+        try:
+            from system.services.master_data_service import MasterDataService
+
+            MasterDataService(self.db).ensure_schema()
+        except Exception as exc:
+            logger.warning("master schema skipped: %s", exc)
+            self.db.rollback()
         try:
             ServiceLocation.__table__.create(bind=self.db.get_bind(), checkfirst=True)
             ServiceStatusLog.__table__.create(bind=self.db.get_bind(), checkfirst=True)
@@ -237,13 +248,13 @@ class ServiceSaleService:
 
     def _generate_location_code(self, customer_id: int | None = None) -> str:
         """IFxxxxA1..IFxxxxZ9 formatında benzersiz lokasyon kodu üretir."""
-        cust_code = None
+        cust_code = f"IF{int(customer_id):04d}" if customer_id else None
         if customer_id:
             cust = self.customers.get(customer_id, include_services=False)
-            cust_code = getattr(cust, "musteri_no", None) if cust else None
-        existing_codes = set(
-            self.db.execute(select(ServiceLocation.lokasyon_kodu)).scalars().all()
-        )
+            raw_code = (getattr(cust, "musteri_no", None) or "").strip() if cust else ""
+            if raw_code:
+                cust_code = assert_if_customer_code(raw_code)
+        existing_codes = set(self.db.execute(select(ServiceLocation.lokasyon_kodu)).scalars().all())
         return next_if_location_code(cust_code, existing_codes)
 
     def _notify_status_change(
@@ -319,6 +330,70 @@ class ServiceSaleService:
     def get(self, service_id: int) -> ServiceSale | None:
         return self.repo.get(service_id)
 
+    def _normalize_ip_source(self, l1_name: str, payload: dict[str, Any]) -> str | None:
+        internet_l1 = {
+            "ME RS Internet Hizmeti",
+            "ME IF Internet Hizmeti",
+            "WIFI Internet Hizmeti",
+        }
+        raw = (payload.get("ip_source") or "").strip().casefold().replace("ç", "c").replace("ı", "i")
+        if raw in {"tedarikçi", "tedarikci"}:
+            raw = "tedarikci"
+        if l1_name not in internet_l1:
+            return None
+        if raw not in {"verme", "if", "tedarikci"}:
+            raise ValueError("İnternet servisinde IP kaynağı verme, IF veya tedarikçi olmalıdır.")
+        if raw == "tedarikci" and not (payload.get("provider_code") or "").strip():
+            raise ValueError("Tedarikçi IP için sağlayıcı şirket seçilmelidir.")
+        if raw == "if":
+            from system.services.master_data_service import MasterDataService
+
+            pool_raw = payload.get("ip_pool_id")
+            pool_id = int(pool_raw) if str(pool_raw or "").isdigit() else None
+            available = MasterDataService(self.db).list_ip_pool(status="available")
+            if pool_id and not any(row.id == pool_id for row in available):
+                raise ValueError("Seçilen IF IP adresi müsait değil.")
+            if not available:
+                raise ValueError("IF IP havuzunda müsait adres yok. Yönetim panelinden havuza IP ekleyin.")
+        return raw
+
+    def _normalize_p2p_circuit(self, l1_name: str, raw_value: Any) -> str | None:
+        if l1_name != "P2P Kapasite Hizmeti":
+            text = (str(raw_value or "")).strip()
+            return text or None
+        token = (str(raw_value or "")).strip().upper().replace("İ", "I").replace("Ş", "S")
+        if token == "SI":
+            return "Şİ"
+        if token == "SA":
+            return "ŞA"
+        raise ValueError("P2P Kapasite Hizmeti için devre tipi Şİ veya ŞA olmalıdır.")
+
+    def _validate_l1_requirements(
+        self,
+        l1_name: str,
+        payload: dict[str, Any],
+        b_loc: ServiceLocation | None,
+        prior_service: ServiceSale | None,
+    ) -> None:
+        has_b = b_loc is not None or bool((payload.get("b_ucu") or "").strip())
+        if l1_name == "P2P Kapasite Hizmeti" and not has_b:
+            raise ValueError("P2P Kapasite Hizmeti için B ucu zorunludur.")
+        if l1_name == "ME IF Internet Hizmeti":
+            if not has_b:
+                raise ValueError("ME IF Internet Hizmeti için B ucu zorunludur.")
+            prior_l1 = (prior_service.l1_servis_adi if prior_service else "") or ""
+            if prior_service is None or prior_l1 != "P2P Kapasite Hizmeti":
+                raise ValueError("ME IF Internet Hizmeti ilişkili bir P2P Kapasite servisine bağlanmalıdır.")
+
+    def _internal_circuit_no(self, sale: ServiceSale) -> str:
+        customer = self.customers.get(sale.customer_id, include_services=False)
+        raw = (getattr(customer, "musteri_no", None) or "").strip() if customer else ""
+        try:
+            code = assert_if_customer_code(raw) if raw else f"IF{int(sale.customer_id):04d}"
+        except ValueError:
+            code = f"IF{int(sale.customer_id):04d}"
+        return f"{code}-DV{int(sale.id):04d}"
+
     def add_service(self, customer_id: int, payload: dict[str, Any]) -> ServiceSale:
         assert_service_under_customer(customer_id)
         customer = self.customers.get(customer_id, include_services=False)
@@ -386,12 +461,9 @@ class ServiceSaleService:
         if not b_ucu and b_loc:
             b_ucu = (b_loc.acik_adres or b_loc.lokasyon_adi or "").strip()
 
-        chosen_status = (
-            payload.get("status")
-            or payload.get("contract_durum")
-            or payload.get("durum")
-            or "teklif"
-        ).strip()
+        self._validate_l1_requirements(l1_name, payload, b_loc, prior_service)
+        ip_source = self._normalize_ip_source(l1_name, payload)
+        chosen_status = "teklif"
 
         taahhut_suresi = (payload.get("taahhut_suresi") or "taahhutsuz").strip()
         est_install_date = _parse_estimated_install_date(payload.get("tahmini_kurulum_tarihi"))
@@ -431,9 +503,12 @@ class ServiceSaleService:
             "vlan_id": (payload.get("vlan_id") or "").strip() or None,
             "port_id": (payload.get("port_id") or "").strip() or None,
             "assigned_ip": (payload.get("assigned_ip") or "").strip() or None,
+            "ip_source": ip_source,
+            "tedarikci_devre_no": (payload.get("tedarikci_devre_no") or "").strip() or None,
+            "p2p_circuit_type": self._normalize_p2p_circuit(l1_name, payload.get("p2p_circuit_type")),
             "pop_id": payload.get("pop_id"),
             "radius_username": payload.get("radius_username"),
-            "hat_no": payload.get("hat_no"),
+            "hat_no": None,
             "hizmet_tipi": payload.get("hizmet_tipi"),
             "abone_baslangic": _to_date(payload.get("abone_baslangic")),
             "abone_bitis": _to_date(payload.get("abone_bitis")),
@@ -450,12 +525,22 @@ class ServiceSaleService:
 
         sale = self.repo.create(data)
         sale.tahmini_kurulum_tarihi = est_install_date
+        self._stamp_status_date(sale)
+        self.db.commit()
+        if ip_source == "if":
+            from system.services.master_data_service import MasterDataService
+
+            pool_raw = payload.get("ip_pool_id")
+            pool_id = int(pool_raw) if str(pool_raw or "").isdigit() else None
+            allocated = MasterDataService(self.db).allocate(sale.id, pool_id)
+            sale.assigned_ip = allocated.address
+            self.db.commit()
 
         if prior_service is not None and not prior_service.is_related_service:
             prior_service.is_related_service = True
             self.db.flush()
 
-        initial_note = (payload.get("status_note") or "İlk sipariş girişi").strip()
+        initial_note = self._audit_note(sale, payload.get("status_note") or "İlk sipariş girişi")
         changed_by = payload.get("changed_by") or "acc_mnger"
         self.log_status_change(
             sale.id,
@@ -503,6 +588,11 @@ class ServiceSaleService:
             "sozlesme_baslangic_tarihi",
             "sozlesme_bitis_tarihi",
             "tahmini_kurulum_tarihi",
+            "teklif_giris_tarihi",
+            "kurulum_baslangic_tarihi",
+            "kurulum_tamamlanma_tarihi",
+            "handover_kabul_tarihi",
+            "faturalama_tarihi",
             "orijinal_sozlesme_no",
             "contract_durum",
             "acc_mnger",
@@ -513,6 +603,9 @@ class ServiceSaleService:
             "vlan_id",
             "port_id",
             "assigned_ip",
+            "ip_source",
+            "tedarikci_devre_no",
+            "p2p_circuit_type",
             "pop_id",
             "radius_username",
             "hat_no",
@@ -529,6 +622,20 @@ class ServiceSaleService:
             if dk in data:
                 data[dk] = _to_date(data[dk])
 
+        lifecycle_dates = (
+            "teklif_giris_tarihi",
+            "kurulum_baslangic_tarihi",
+            "kurulum_tamamlanma_tarihi",
+            "handover_kabul_tarihi",
+            "faturalama_tarihi",
+        )
+        for dk in lifecycle_dates:
+            parsed = _to_date(payload.get(dk)) if dk in payload else None
+            if parsed is not None:
+                data[dk] = parsed
+            else:
+                data.pop(dk, None)
+
         has_est_date = "tahmini_kurulum_tarihi" in payload
         est_install_date = (
             _parse_estimated_install_date(payload.get("tahmini_kurulum_tarihi"))
@@ -539,9 +646,24 @@ class ServiceSaleService:
             data["tahmini_kurulum_tarihi"] = est_install_date
 
         if "status" in data and data["status"]:
+            from system.domain.status_flow import assert_forward_transition
+
+            if not payload.get("_cancel_flow"):
+                data["status"] = assert_forward_transition(existing.status, str(data["status"]))
             data["contract_durum"] = data["status"]
         elif "contract_durum" in data and data["contract_durum"]:
             data["status"] = data["contract_durum"]
+
+        next_status = (data.get("status") or existing.status or "").strip().casefold()
+        incoming_hat = data.get("hat_no") if "hat_no" in data else existing.hat_no
+        if next_status == "handover" and not (incoming_hat or "").strip():
+            data["hat_no"] = self._internal_circuit_no(existing)
+
+        ip_source = (payload.get("ip_source") or data.get("ip_source") or "").strip().casefold()
+        if ip_source == "tedarikçi":
+            ip_source = "tedarikci"
+            data["ip_source"] = ip_source
+        previous_source = (existing.ip_source or "").strip().casefold()
 
         sale = self.repo.update(service_id, data)
         if not sale:
@@ -551,7 +673,27 @@ class ServiceSaleService:
             sale.tahmini_kurulum_tarihi = est_install_date
 
         if sale.status != old_status:
-            status_note = payload.get("status_note")
+            from system.domain.status_flow import canonical_status
+
+            self._stamp_status_date(sale)
+            if canonical_status(sale.status) == "faturalama":
+                self._finalize_pending_proration(sale)
+
+        from system.services.master_data_service import MasterDataService
+
+        master = MasterDataService(self.db)
+        if ip_source == "if" and not (sale.assigned_ip or "").strip():
+            pool_raw = payload.get("ip_pool_id")
+            pool_id = int(pool_raw) if str(pool_raw or "").isdigit() else None
+            allocated = master.allocate(sale.id, pool_id)
+            sale.assigned_ip = allocated.address
+            sale.ip_source = "if"
+            self.db.commit()
+        elif previous_source == "if" and ip_source and ip_source != "if":
+            master.release_assigned(sale.id)
+
+        if sale.status != old_status:
+            status_note = self._audit_note(sale, payload.get("status_note"))
             changed_by = payload.get("changed_by") or "acc_mnger"
             self.log_status_change(
                 sale.id,
@@ -567,6 +709,153 @@ class ServiceSaleService:
                 changed_by=changed_by,
                 note=status_note,
             )
+        return sale
+
+    def _stamp_status_date(self, sale: ServiceSale) -> None:
+        from system.domain.status_flow import audit_field
+
+        meta = audit_field(sale.status)
+        if not meta:
+            return
+        field, _label, _hint = meta
+        if not getattr(sale, field, None):
+            setattr(sale, field, date.today())
+            self.db.commit()
+
+    def _audit_note(self, sale: ServiceSale, note: object) -> str:
+        from system.domain.status_flow import audit_field
+
+        meta = audit_field(sale.status)
+        extra = (str(note).strip() if note else "")
+        if not meta:
+            return extra
+        field, label, hint = meta
+        stamped = getattr(sale, field, None)
+        when = stamped.isoformat() if hasattr(stamped, "isoformat") else date.today().isoformat()
+        base = f"{label}: {when}. {hint}".strip()
+        return f"{base} · {extra}" if extra else base
+
+    def _finalize_pending_proration(self, sale: ServiceSale) -> None:
+        if sale.prorated_amount is not None:
+            return
+        if (sale.commercial_change_type or "") not in {"upgrade", "downgrade"}:
+            return
+        if sale.previous_fiyat is None or sale.commercial_change_date is None:
+            return
+        from system.domain.billing_proration import split_month_amount
+
+        result = split_month_amount(
+            float(sale.previous_fiyat),
+            float(sale.fiyat or 0),
+            sale.commercial_change_date,
+        )
+        self._store_proration_invoice(sale, result, kind=sale.commercial_change_type)
+
+    def _store_proration_invoice(self, sale: ServiceSale, result: dict, *, kind: str) -> None:
+        total = Decimal(str(result["total"]))
+        if kind == "iptal":
+            note = (
+                f"İptal kıst {result['used_days']}/{result['days_in_month']} gün = {total} "
+                f"{sale.para_birimi or 'TL'}. Ceza ve donanım ayrı servis/ürün olarak kalır."
+            )
+        else:
+            note = (
+                f"{kind} kıst: eski {result['old_days']} gün {result['old_amount']} + "
+                f"yeni {result['new_days']} gün {result['new_amount']} = {total} "
+                f"{sale.para_birimi or 'TL'} ({result['days_in_month']} gün)."
+            )
+        sale.prorated_amount = total
+        sale.billing_proration_note = note
+        self.db.commit()
+        try:
+            from datetime import timedelta
+
+            from system.services.finance_service import FinanceService
+
+            FinanceService(self.db).create_invoice(
+                {
+                    "customer_id": sale.customer_id,
+                    "issue_date": date.today(),
+                    "due_date": date.today() + timedelta(days=15),
+                    "currency": "TRY" if (sale.para_birimi or "TL") in {"TL", "TRY", "₺"} else sale.para_birimi,
+                    "description": note,
+                    "items": [
+                        {
+                            "product_name": note[:240],
+                            "quantity": 1,
+                            "unit_price": total,
+                            "vat_rate": 0,
+                        }
+                    ],
+                }
+            )
+        except Exception as exc:
+            logger.warning("Kıst faturası yazılamadı service_id=%s: %s", sale.id, exc)
+
+    def apply_commercial_change(
+        self,
+        service_id: int,
+        *,
+        kind: str,
+        new_speed: str,
+        new_price: str,
+        transition_date: date,
+    ) -> ServiceSale:
+        sale = self.repo.get(service_id)
+        if not sale:
+            raise ValueError("Hizmet bulunamadı")
+        if kind not in {"upgrade", "downgrade"}:
+            raise ValueError("İşlem upgrade veya downgrade olmalıdır.")
+        speed = (new_speed or "").strip()
+        if not speed:
+            raise ValueError("Yeni hız zorunludur.")
+        price = _to_decimal(new_price)
+        if price is None:
+            raise ValueError("Yeni fiyat zorunludur.")
+        sale.previous_fiyat = sale.fiyat
+        sale.previous_hiz = sale.internet_hiz or sale.paket_adi
+        sale.internet_hiz = speed
+        sale.fiyat = price
+        sale.commercial_change_type = kind
+        sale.commercial_change_date = transition_date
+        sale.prorated_amount = None
+        sale.billing_proration_note = "Kıst, faturalama adımında hesaplanır."
+        from system.domain.status_flow import canonical_status
+
+        self.db.commit()
+        if canonical_status(sale.status) == "faturalama":
+            self._finalize_pending_proration(sale)
+        return sale
+
+    def cancel_service(self, service_id: int, *, reason: str, cancel_on: date) -> ServiceSale:
+        sale = self.repo.get(service_id)
+        if not sale:
+            raise ValueError("Hizmet bulunamadı")
+        clean_reason = (reason or "").strip()
+        if not clean_reason:
+            raise ValueError("İptal nedeni zorunludur.")
+        from system.domain.billing_proration import cancellation_amount
+        from system.domain.status_flow import canonical_status
+        from system.services.master_data_service import MasterDataService
+
+        old_status = sale.status
+        monthly = float(sale.fiyat or 0)
+        result = cancellation_amount(monthly, cancel_on)
+        sale.iptal_nedeni = clean_reason
+        sale.status = "iptal"
+        sale.contract_durum = "iptal"
+        self._store_proration_invoice(sale, result, kind="iptal")
+        MasterDataService(self.db).release_to_available(sale.id)
+        sale.assigned_ip = None
+        self.db.commit()
+        self.log_status_change(
+            sale.id,
+            old_status=old_status,
+            new_status="iptal",
+            note=f"İptal nedeni: {clean_reason}. {sale.billing_proration_note or ''}",
+        )
+        if canonical_status(old_status) != "iptal":
+            self._notify_status_change(sale, old_status=old_status, new_status="iptal", note=clean_reason)
         return sale
 
     def attach_pop(self, service_id: int, pop_id: int | None) -> ServiceSale:

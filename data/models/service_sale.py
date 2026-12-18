@@ -29,12 +29,10 @@ if TYPE_CHECKING:
 SERVICE_STATUSES: list[tuple[str, str]] = [
     ("teklif", "Teklif"),
     ("kurulum", "Kurulum"),
-    ("upgrade_downgrade", "Upgrade / Downgrade"),
     ("handover", "Handover"),
-    ("acc_mnger_onay", "Acc Mnger Onay"),
-    ("faturalanan", "Faturalanan (Aktif)"),
+    ("satis_onay", "Satış Onay"),
+    ("faturalama", "Faturalama"),
     ("iptal", "İptal"),
-    ("deaktif", "Deaktif"),
 ]
 
 COMMITMENT_OPTIONS: list[tuple[str, str]] = [
@@ -132,6 +130,9 @@ class ServiceSale(Base):
     port_id: Mapped[Optional[str]] = mapped_column(String(50), nullable=True)
     ip_ownership: Mapped[Optional[str]] = mapped_column(String(50), nullable=True)
     assigned_ip: Mapped[Optional[str]] = mapped_column(String(50), nullable=True)
+    ip_source: Mapped[Optional[str]] = mapped_column(String(20), nullable=True)
+    tedarikci_devre_no: Mapped[Optional[str]] = mapped_column(String(80), nullable=True)
+    p2p_circuit_type: Mapped[Optional[str]] = mapped_column(String(10), nullable=True)
 
     # Commercial / contract snapshot
     l1_servis_adi: Mapped[Optional[str]] = mapped_column(String(120), nullable=True)
@@ -152,6 +153,18 @@ class ServiceSale(Base):
     sozlesme_baslangic_tarihi: Mapped[Optional[date]] = mapped_column(Date, nullable=True)
     sozlesme_bitis_tarihi: Mapped[Optional[date]] = mapped_column(Date, nullable=True)
     tahmini_kurulum_tarihi: Mapped[Optional[date]] = mapped_column(Date, nullable=True)
+    teklif_giris_tarihi: Mapped[Optional[date]] = mapped_column(Date, nullable=True)
+    kurulum_baslangic_tarihi: Mapped[Optional[date]] = mapped_column(Date, nullable=True)
+    kurulum_tamamlanma_tarihi: Mapped[Optional[date]] = mapped_column(Date, nullable=True)
+    handover_kabul_tarihi: Mapped[Optional[date]] = mapped_column(Date, nullable=True)
+    faturalama_tarihi: Mapped[Optional[date]] = mapped_column(Date, nullable=True)
+    commercial_change_type: Mapped[Optional[str]] = mapped_column(String(20), nullable=True)
+    commercial_change_date: Mapped[Optional[date]] = mapped_column(Date, nullable=True)
+    previous_fiyat: Mapped[Optional[Decimal]] = mapped_column(Numeric(15, 2), nullable=True)
+    previous_hiz: Mapped[Optional[str]] = mapped_column(String(50), nullable=True)
+    prorated_amount: Mapped[Optional[Decimal]] = mapped_column(Numeric(15, 2), nullable=True)
+    billing_proration_note: Mapped[Optional[str]] = mapped_column(Text, nullable=True)
+    iptal_nedeni: Mapped[Optional[str]] = mapped_column(Text, nullable=True)
     orijinal_sozlesme_no: Mapped[Optional[str]] = mapped_column(String(100), nullable=True)
 
     # BTK / ISS abone fields (optional at create)

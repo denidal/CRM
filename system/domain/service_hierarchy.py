@@ -255,6 +255,26 @@ def resolve_catalog_entry(
     return None
 
 
+def assert_if_customer_code(code: str) -> str:
+    raw = (code or "").strip().upper()
+    match = re.match(r"^IF(\d{4})$", raw)
+    if not match or int(match.group(1)) < 1:
+        raise ValueError("Müşteri kodu IF0001–IF9999 aralığında olmalıdır.")
+    return raw
+
+
+def assert_if_location_code(code: str, customer_code: str | None = None) -> str:
+    raw = (code or "").strip().upper()
+    match = re.match(r"^IF(\d{4})([A-Z])([1-9])$", raw)
+    if not match or int(match.group(1)) < 1:
+        raise ValueError("Lokasyon kodu IF0001A1–IF9999Z9 aralığında olmalıdır.")
+    if customer_code:
+        base = assert_if_customer_code(customer_code)
+        if not raw.startswith(base):
+            raise ValueError(f"Lokasyon kodu {base} müşteri kodu ile başlamalıdır (ör. {base}A1).")
+    return raw
+
+
 def next_if_customer_code(existing_codes: set[str]) -> str:
     pattern = re.compile(r"^IF(\d{4})$")
     used_nums = set()

@@ -14,6 +14,8 @@ from data.models.customer_document import CustomerDocument, REQUIRED_CUSTOMER_DO
 from data.models.service_sale import ServiceLocation
 from data.repositories.customer_repo import CustomerRepository
 from system.domain.service_hierarchy import (
+    assert_if_customer_code,
+    assert_if_location_code,
     next_if_customer_code,
     next_if_location_code,
 )
@@ -30,6 +32,7 @@ ADDRESS_FIELDS = {
     "dis_kapi_no",
     "ic_kapi_no",
     "adres_kodu",
+    "lokasyon_kodu",
     "posta_kodu",
     "is_primary",
 }
@@ -213,9 +216,26 @@ class CustomerService:
         return self.db.execute(stmt).scalar_one_or_none()
 
     def generate_unique_location_code(self, customer_id: int) -> str:
+        from system.services.master_data_service import MasterDataService
+
+        MasterDataService(self.db).ensure_schema()
         customer = self.repo.get(customer_id, include_services=False)
         cust_code = customer.musteri_no if customer and customer.musteri_no else f"IF{customer_id:04d}"
+        try:
+            cust_code = assert_if_customer_code(cust_code)
+        except ValueError:
+            cust_code = f"IF{int(customer_id):04d}"
         existing = set(self.db.execute(select(ServiceLocation.lokasyon_kodu)).scalars().all())
+        existing.update(
+            code
+            for code in self.db.execute(select(CustomerAddress.lokasyon_kodu)).scalars().all()
+            if code
+        )
+        existing.update(
+            code
+            for code in self.db.execute(select(CustomerAddress.adres_kodu)).scalars().all()
+            if code
+        )
         return next_if_location_code(cust_code, existing)
 
     def _sync_primary_flat(self, customer_id: int) -> None:
@@ -335,7 +355,16 @@ class CustomerService:
                 self.db.flush()
             return by_name
 
-        code = self.generate_unique_location_code(customer_id)[:30]
+        preferred = (getattr(addr, "lokasyon_kodu", None) or addr.adres_kodu or "").strip()
+        try:
+            code = assert_if_location_code(preferred) if preferred else ""
+        except ValueError:
+            code = ""
+        if not code:
+            code = self.generate_unique_location_code(customer_id)[:30]
+        if not addr.lokasyon_kodu:
+            addr.lokasyon_kodu = code
+            self.db.flush()
 
         loc = ServiceLocation(
             customer_id=customer_id,
@@ -363,7 +392,10 @@ class CustomerService:
             full_name = f"{data.get('yetkili_adi') or ''} {data.get('yetkili_soyadi') or ''}".strip()
             if full_name:
                 data["yetkili_kisi"] = full_name
-        if not (data.get("musteri_no") or "").strip():
+        supplied_code = (data.get("musteri_no") or "").strip()
+        if supplied_code:
+            data["musteri_no"] = assert_if_customer_code(supplied_code)
+        else:
             existing_nos = set(self.db.execute(select(Customer.musteri_no)).scalars().all())
             data["musteri_no"] = next_if_customer_code(existing_nos)
 
@@ -393,6 +425,9 @@ class CustomerService:
             a = self._normalize_address(raw)
             if i == 0 and "is_primary" not in a:
                 a["is_primary"] = True
+            code = self.generate_unique_location_code(customer.id)
+            a["lokasyon_kodu"] = code
+            a["adres_kodu"] = code
             self.repo.add_address(customer.id, a)
         if addr_list:
             self._sync_primary_flat(customer.id)
@@ -400,6 +435,8 @@ class CustomerService:
 
     def update(self, customer_id: int, payload: dict[str, Any]) -> Customer:
         data = self._normalize(payload)
+        if (data.get("musteri_no") or "").strip():
+            data["musteri_no"] = assert_if_customer_code(data["musteri_no"])
         customer = self.repo.update(customer_id, data)
         if not customer:
             raise ValueError("Müşteri bulunamadı")
@@ -408,7 +445,17 @@ class CustomerService:
     def add_address(self, customer_id: int, payload: dict[str, Any]) -> CustomerAddress:
         if not self.repo.get(customer_id, include_services=False):
             raise ValueError("Müşteri bulunamadı")
-        addr = self.repo.add_address(customer_id, self._normalize_address(payload))
+        normalized = self._normalize_address(payload)
+        customer = self.repo.get(customer_id, include_services=False)
+        customer_code = getattr(customer, "musteri_no", None) if customer else None
+        supplied = (normalized.get("lokasyon_kodu") or normalized.get("adres_kodu") or "").strip()
+        if supplied:
+            code = assert_if_location_code(supplied, customer_code)
+        else:
+            code = self.generate_unique_location_code(customer_id)
+        normalized["lokasyon_kodu"] = code
+        normalized["adres_kodu"] = code
+        addr = self.repo.add_address(customer_id, normalized)
         self._ensure_service_location_for_address(customer_id, addr)
         if addr.is_primary:
             self._sync_primary_flat(customer_id)

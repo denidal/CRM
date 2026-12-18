@@ -42,15 +42,23 @@
     <div>P2P: {{ [s.p2p_circuit_type, s.p2p_circuit_info] | select | join(' · ') }}</div>
     {% endif %} {% if s.radius_username %}
     <div>RADIUS: {{ s.radius_username }}</div>
+    {% endif %} {% if s.assigned_ip %}
+    <div>IP: {{ s.assigned_ip }}{% if s.ip_source %} ({{ s.ip_source }}){% endif %}</div>
+    {% endif %} {% if s.tedarikci_devre_no %}
+    <div>Tedarikçi devre no: {{ s.tedarikci_devre_no }}</div>
+    {% endif %} {% if s.p2p_circuit_type %}
+    <div>P2P tipi: {{ s.p2p_circuit_type }}</div>
     {% endif %} {% if s.hat_no %}
-    <div>Hat: {{ s.hat_no }}</div>
+    <div>İç devre no: {{ s.hat_no }}</div>
     {% endif %} {% if s.end_date or s.sozlesme_bitis_tarihi %}
     <div>Bitiş: {{ s.end_date or s.sozlesme_bitis_tarihi }}</div>
     {% endif %}
   </div>
 
   <div class="toolbar" style="margin-top: 0.65rem; margin-bottom: 0">
-    <a class="btn ghost sm" href="/services/{{ s.id }}/radius">RADIUS</a>
+    <a class="btn ghost sm" href="/services/{{ s.id }}#commercial-actions">Upgrade</a>
+    <a class="btn ghost sm" href="/services/{{ s.id }}#commercial-actions">Downgrade</a>
+    <a class="btn ghost sm" href="/services/{{ s.id }}#commercial-actions">İptal</a>
     <a class="btn ghost sm" href="/servisler">Servisler</a>
   </div>
 </article>

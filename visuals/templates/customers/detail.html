@@ -164,6 +164,9 @@ set customer_services_list = services if services is defined and services else [
           </td>
           <td style="text-align: right">
             <a class="btn ghost sm" href="/services/{{ s.id }}">Detayları Gör</a>
+            <a class="btn ghost sm" href="/services/{{ s.id }}#commercial-actions">Upgrade</a>
+            <a class="btn ghost sm" href="/services/{{ s.id }}#commercial-actions">Downgrade</a>
+            <a class="btn ghost sm" href="/services/{{ s.id }}#commercial-actions">İptal</a>
           </td>
         </tr>
         {% endfor %}
@@ -224,6 +227,9 @@ set customer_services_list = services if services is defined and services else [
         </td>
         <td style="text-align: right">
           <a class="btn ghost sm" href="/services/{{ s.id }}">Detayları Gör</a>
+          <a class="btn ghost sm" href="/services/{{ s.id }}#commercial-actions">Upgrade</a>
+          <a class="btn ghost sm" href="/services/{{ s.id }}#commercial-actions">Downgrade</a>
+          <a class="btn ghost sm" href="/services/{{ s.id }}#commercial-actions">İptal</a>
         </td>
       </tr>
       {% endfor %}
@@ -321,52 +327,21 @@ per_srv_list}) %} {% endif %} {% endfor %}
     <button type="submit" class="btn green sm">+ MSA Yükle</button>
   </form>
 
-  {% if doc_ns.contract_items %}
-  <table class="table" id="contracts-table">
-    <thead>
-      <tr>
-        <th>Belge</th>
-        <th>Kategori</th>
-        <th>Kapsam / Bağlantı</th>
-        <th style="text-align: right">İşlem</th>
-      </tr>
-    </thead>
-    <tbody>
-      {% for item in doc_ns.contract_items %}
-      <tr data-doc-group="{{ item.group_key }}">
-        <td>
-          <strong>{{ labels.get(item.doc_type, item.group_label) }}</strong>
-          <div class="muted" style="font-size: 0.82rem">{{ item.filename }}</div>
-        </td>
-        <td>
-          <span class="badge blue">{{ item.group_label }}</span>
-        </td>
-        <td>
-          <span class="badge {{ item.badge_class }}">{{ item.scope_label }}</span>
-          {% if item.service_label or item.location_label %}
-          <div class="muted" style="font-size: 0.82rem; margin-top: 4px">
-            {% if item.service_label %} Servis: <a href="/services/{{ item.service_id }}">{{ item.service_label }}</a>
-            {% endif %} {% if item.location_label %} {% if item.service_label %} · {% endif %}Lokasyon: {{
-            item.location_label }} {% endif %}
-          </div>
-          {% endif %}
-        </td>
-        <td style="text-align: right; white-space: nowrap">
-          {% if item.url or item.id %}
-          <a class="btn ghost sm" href="{{ item.url or ('/documents/' ~ item.id ~ '/file') }}" target="_blank"
-            >Görüntüle / İndir</a
-          >
-          {% else %}
-          <span class="muted">—</span>
-          {% endif %}
-        </td>
-      </tr>
-      {% endfor %}
-    </tbody>
-  </table>
-  {% else %}
-  <p class="muted" style="margin: 0">Bu müşteriye ait kayıtlı MSA, servis sözleşmesi veya sipariş formu bulunmuyor.</p>
-  {% endif %}
+  <div class="doc-tools" style="display:flex;gap:8px;flex-wrap:wrap;margin-bottom:10px">
+    <input id="contract-q" type="search" placeholder="Sözleşme ara" />
+    <select id="contract-status">
+      <option value="">Tüm kapsam</option>
+      <option value="Müşteri Geneli">Müşteri geneli</option>
+      <option value="Servis Bağlı">Servise bağlı</option>
+    </select>
+  </div>
+  <div id="contracts-list"></div>
+  <div style="display:flex;gap:8px;align-items:center;margin-top:10px">
+    <button type="button" class="btn ghost sm" id="contract-prev">Önceki</button>
+    <span class="muted" id="contract-page"></span>
+    <button type="button" class="btn ghost sm" id="contract-next">Sonraki</button>
+  </div>
+  <script id="contract-archive-data" type="application/json">{{ doc_ns.contract_items | tojson }}</script>
 </section>
 
 <!-- MÜŞTERİ DOSYALARI (ŞİRKET EVRAKLARI) -->
@@ -395,9 +370,7 @@ per_srv_list}) %} {% endif %} {% endfor %}
         </td>
         <td style="text-align: right; white-space: nowrap">
           {% if doc_url or doc_id %}
-          <a class="btn ghost sm" href="{{ doc_url or ('/documents/' ~ doc_id ~ '/file') }}" target="_blank"
-            >Görüntüle / İndir</a
-          >
+          <a class="btn ghost sm" href="{{ doc_url or ('/documents/' ~ doc_id ~ '/file') }}" target="_blank">İndir</a>
           {% else %}
           <span class="muted">—</span>
           {% endif %}
@@ -440,22 +413,54 @@ per_srv_list}) %} {% endif %} {% endfor %}
 <script>
   (function () {
     const bar = document.getElementById("doc-filter-bar");
-    const table = document.getElementById("contracts-table");
-    if (bar && table) {
-      const buttons = Array.from(bar.querySelectorAll("[data-doc-filter]"));
-      const rows = Array.from(table.querySelectorAll("tbody tr[data-doc-group]"));
-
-      buttons.forEach((btn) => {
+    const listEl = document.getElementById("contracts-list");
+    const archiveRaw = document.getElementById("contract-archive-data");
+    let archive = [];
+    try { archive = JSON.parse(archiveRaw ? archiveRaw.textContent || "[]" : "[]"); } catch (_) { archive = []; }
+    let groupFilter = "all";
+    let contractPage = 1;
+    const contractSize = 20;
+    function renderContracts() {
+      if (!listEl) return;
+      const q = (document.getElementById("contract-q").value || "").toLocaleLowerCase("tr");
+      const scope = document.getElementById("contract-status").value;
+      const matched = archive.filter((item) => {
+        if (groupFilter !== "all" && item.group_key !== groupFilter) return false;
+        if (scope && item.scope_label !== scope) return false;
+        const blob = [item.filename, item.group_label, item.service_label, item.location_label, item.doc_type].join(" ").toLocaleLowerCase("tr");
+        return !q || blob.includes(q);
+      });
+      const pages = Math.max(1, Math.ceil(matched.length / contractSize));
+      contractPage = Math.min(contractPage, pages);
+      const slice = matched.slice((contractPage - 1) * contractSize, contractPage * contractSize);
+      listEl.innerHTML = slice.length ? slice.map((item) => {
+        const href = item.url || (item.id ? `/documents/${item.id}/file` : "");
+        const link = href ? `<a class="btn ghost sm" href="${href}" target="_blank">İndir</a>` : "";
+        const service = item.service_id ? `<a href="/services/${item.service_id}#service-documents">${item.service_label || "Servis"}</a>` : "";
+        return `<div class="doc-row" style="display:flex;justify-content:space-between;gap:10px;padding:8px 0;border-bottom:1px solid rgba(128,128,128,.15)">
+          <div><strong>${item.group_label || item.doc_type || "Belge"}</strong>
+          <div class="muted" style="font-size:.82rem">${item.filename || ""} ${service ? "· " + service : ""} ${item.location_label ? "· " + item.location_label : ""}</div></div>
+          ${link}</div>`;
+      }).join("") : '<p class="muted">Eşleşen sözleşme yok.</p>';
+      const pageEl = document.getElementById("contract-page");
+      if (pageEl) pageEl.textContent = matched.length ? `${contractPage} / ${pages} · ${matched.length}` : "0";
+    }
+    if (bar) {
+      bar.querySelectorAll("[data-doc-filter]").forEach((btn) => {
         btn.addEventListener("click", () => {
-          const filter = btn.dataset.docFilter;
-          buttons.forEach((b) => b.classList.remove("active"));
+          groupFilter = btn.dataset.docFilter;
+          bar.querySelectorAll("[data-doc-filter]").forEach((b) => b.classList.remove("active"));
           btn.classList.add("active");
-          rows.forEach((row) => {
-            row.style.display = filter === "all" || row.dataset.docGroup === filter ? "" : "none";
-          });
+          contractPage = 1;
+          renderContracts();
         });
       });
     }
+    document.getElementById("contract-q")?.addEventListener("input", () => { contractPage = 1; renderContracts(); });
+    document.getElementById("contract-status")?.addEventListener("change", () => { contractPage = 1; renderContracts(); });
+    document.getElementById("contract-prev")?.addEventListener("click", () => { contractPage = Math.max(1, contractPage - 1); renderContracts(); });
+    document.getElementById("contract-next")?.addEventListener("click", () => { contractPage += 1; renderContracts(); });
+    renderContracts();
 
     let serviceContractsMap = {};
     try {
@@ -476,24 +481,19 @@ per_srv_list}) %} {% endif %} {% endfor %}
         bodyEl.innerHTML =
           '<p class="muted" style="margin: 0;">Bu servis için eşleşen sözleşme veya sipariş formu bulunmuyor.</p>';
       } else {
-        bodyEl.innerHTML = items
-          .map((doc) => {
+        bodyEl.innerHTML = `<input type="search" placeholder="Bu serviste ara" style="width:100%;margin-bottom:8px" id="modal-doc-q" />` +
+          `<div id="modal-doc-list"></div>`;
+        const paint = () => {
+          const q = (document.getElementById("modal-doc-q").value || "").toLocaleLowerCase("tr");
+          const shown = items.filter((doc) => !q || `${doc.filename || ""} ${doc.group_label || ""}`.toLocaleLowerCase("tr").includes(q));
+          document.getElementById("modal-doc-list").innerHTML = shown.slice(0, 30).map((doc) => {
             const href = doc.url || (doc.id ? `/documents/${doc.id}/file` : "#");
-            const linkHtml =
-              doc.url || doc.id
-                ? `<a class="btn ghost sm" href="${href}" target="_blank">Görüntüle / İndir</a>`
-                : '<span class="muted">—</span>';
-            return `
-              <div style="display: flex; justify-content: space-between; align-items: center; gap: 12px; padding: 10px 0; border-bottom: 1px solid rgba(128,128,128,0.15);">
-                <div>
-                  <strong>${doc.group_label || doc.doc_type}</strong>
-                  <div class="muted" style="font-size: 0.82rem;">${doc.filename || ""}</div>
-                </div>
-                <div style="white-space: nowrap;">${linkHtml}</div>
-              </div>
-            `;
-          })
-          .join("");
+            const linkHtml = doc.url || doc.id ? `<a class="btn ghost sm" href="${href}" target="_blank">Görüntüle / İndir</a>` : "";
+            return `<div style="display:flex;justify-content:space-between;gap:12px;padding:10px 0;border-bottom:1px solid rgba(128,128,128,.15)"><div><strong>${doc.group_label || doc.doc_type}</strong><div class="muted" style="font-size:.82rem">${doc.filename || ""}</div></div>${linkHtml}</div>`;
+          }).join("") || '<p class="muted">Eşleşme yok.</p>';
+        };
+        document.getElementById("modal-doc-q").addEventListener("input", paint);
+        paint();
       }
 
       modal.style.display = "flex";

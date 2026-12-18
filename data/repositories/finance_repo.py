@@ -127,7 +127,8 @@ class FinanceRepository:
         for it in items:
             qty = Decimal(str(it.get("quantity") or 1))
             unit = Decimal(str(it["unit_price"]))
-            vat = int(it.get("vat_rate") or 20)
+            raw_vat = it.get("vat_rate")
+            vat = 20 if raw_vat is None or raw_vat == "" else int(raw_vat)
             disc = Decimal(str(it.get("discount_rate") or 0))
             line = qty * unit * (Decimal("1") - disc / Decimal("100"))
             line = line * (Decimal("1") + Decimal(vat) / Decimal("100"))
