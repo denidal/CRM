@@ -868,18 +868,27 @@
     window.syncBUcuFromInputs();
   };
 
-  window.onRelatedToggleChange = function () {
+  window.syncRelatedServiceControl = function () {
+    const locSel = document.getElementById("location_id");
     const chk = document.getElementById("is_related");
     const wrap = document.getElementById("related_service_wrap");
     const sel = document.getElementById("related_service_id");
-    if (!chk || !wrap) return;
+    if (!wrap || !sel) return;
 
-    if (chk.checked) {
-      wrap.style.display = "block";
-    } else {
-      wrap.style.display = "none";
-      if (sel) sel.value = "";
-    }
+    const newLocation = !locSel || locSel.value === "" || locSel.value === "__new__";
+    const show = Boolean(chk && chk.checked) && !newLocation;
+    wrap.style.display = show ? "block" : "none";
+    if (!show) sel.value = "";
+    sel.disabled = !show;
+    sel.required = show && (document.getElementById("l1_servis_adi")?.value === "ME IF Internet Hizmeti");
+  };
+
+  window.refreshRelatedServiceOptions = function () {
+    window.syncRelatedServiceControl();
+  };
+
+  window.onRelatedToggleChange = function () {
+    window.syncRelatedServiceControl();
   };
 
   function buildDisplayName(l1Name, selLabel) {
@@ -961,7 +970,9 @@
 
     if (aUcuInput) aUcuInput.dataset.manual = "";
     window.syncAUcuFromInputs();
-    refreshRelatedServiceOptions();
+    if (typeof window.refreshRelatedServiceOptions === "function") {
+      window.refreshRelatedServiceOptions();
+    }
   };
   window.onIpSourceChange = function () {
     const source = document.getElementById("ip_source")?.value || "verme";
@@ -1058,15 +1069,11 @@
     const internetL1 = ["ME RS Internet Hizmeti", "ME IF Internet Hizmeti", "WIFI Internet Hizmeti"];
     if (ipPanel) ipPanel.style.display = internetL1.includes(l1Val) ? "block" : "none";
     const relatedChk = document.getElementById("is_related");
-    const relatedSel = document.getElementById("related_service_id");
-    if (l1Val === "ME IF Internet Hizmeti") {
-      if (relatedChk && !relatedChk.checked) {
-        relatedChk.checked = true;
-        window.onRelatedToggleChange();
-      }
-      if (relatedSel) relatedSel.required = true;
-    } else if (relatedSel) {
-      relatedSel.required = false;
+    if (l1Val === "ME IF Internet Hizmeti" && relatedChk && !relatedChk.checked) {
+      relatedChk.checked = true;
+    }
+    if (typeof window.syncRelatedServiceControl === "function") {
+      window.syncRelatedServiceControl();
     }
     if (typeof window.onIpSourceChange === "function") window.onIpSourceChange();
 
