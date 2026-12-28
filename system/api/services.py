@@ -2,7 +2,7 @@ from __future__ import annotations
 
 from typing import Any, Optional
 
-from fastapi import APIRouter, Depends, HTTPException
+from fastapi import APIRouter, Depends, HTTPException, Request
 from pydantic import BaseModel, Field
 from sqlalchemy.orm import Session
 
@@ -78,7 +78,10 @@ def _sale_dict(s) -> dict[str, Any]:
 
 
 @router.post("/services")
-def add_service(body: AddServiceBody, db: Session = Depends(get_db)):
+def add_service(body: AddServiceBody, request: Request, db: Session = Depends(get_db)):
+    from system.auth.rbac import assert_customer_access, session_user
+
+    assert_customer_access(db, session_user(request), body.customer_id)
     try:
         sale = ServiceSaleService(db).add_service(body.customer_id, body.model_dump())
         return {"success": True, "message": "Hizmet eklendi", "service": _sale_dict(sale)}
@@ -87,17 +90,24 @@ def add_service(body: AddServiceBody, db: Session = Depends(get_db)):
 
 
 @router.patch("/services/{service_id}")
-def update_service(service_id: int, body: AddServiceBody, db: Session = Depends(get_db)):
+def update_service(service_id: int, body: AddServiceBody, request: Request, db: Session = Depends(get_db)):
+    from system.auth.rbac import assert_service_mutate, session_user
+
+    svc = ServiceSaleService(db)
+    assert_service_mutate(db, session_user(request), svc.get(service_id))
     try:
-        sale = ServiceSaleService(db).update_service(service_id, body.model_dump(exclude_unset=True))
+        sale = svc.update_service(service_id, body.model_dump(exclude_unset=True))
         return {"success": True, "service": _sale_dict(sale)}
     except ValueError as exc:
         raise HTTPException(400, str(exc)) from exc
 
 
 @router.post("/services/{service_id}/attach")
-def attach_tech(service_id: int, body: AttachBody, db: Session = Depends(get_db)):
+def attach_tech(service_id: int, body: AttachBody, request: Request, db: Session = Depends(get_db)):
+    from system.auth.rbac import assert_service_mutate, session_user
+
     svc = ServiceSaleService(db)
+    assert_service_mutate(db, session_user(request), svc.get(service_id))
     try:
         fields = body.model_dump(exclude_unset=True)
         if "pop_id" in fields:
@@ -112,8 +122,30 @@ def attach_tech(service_id: int, body: AttachBody, db: Session = Depends(get_db)
         raise HTTPException(400, str(exc)) from exc
 
 
+@router.post("/services/{service_id}/claim")
+def claim_service(service_id: int, request: Request, db: Session = Depends(get_db)):
+    from system.auth.rbac import claim_handover_service, session_user
+
+    sale = claim_handover_service(db, session_user(request), service_id)
+    return {"success": True, "service": _sale_dict(sale)}
+
+
+@router.post("/services/{service_id}/assign")
+def assign_service(service_id: int, request: Request, teknik_user_id: int, db: Session = Depends(get_db)):
+    from system.auth.rbac import assign_handover_service, session_user
+
+    sale = assign_handover_service(db, session_user(request), service_id, teknik_user_id)
+    return {"success": True, "service": _sale_dict(sale)}
+
+
 @router.delete("/services/{service_id}")
-def remove_service(service_id: int, hard: bool = False, db: Session = Depends(get_db)):
+def remove_service(service_id: int, request: Request, hard: bool = False, db: Session = Depends(get_db)):
+    from system.auth.rbac import assert_service_access, is_admin, session_user
+
+    user = session_user(request)
+    if not is_admin(user):
+        raise HTTPException(403, "Servis silme yalnızca yönetici içindir.")
+    assert_service_access(db, user, ServiceSaleService(db).get(service_id))
     ok = ServiceSaleService(db).remove(service_id, hard=hard)
     if not ok:
         raise HTTPException(404, "Hizmet bulunamadı")

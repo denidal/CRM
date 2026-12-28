@@ -45,6 +45,7 @@ class MasterDataService:
                 "ALTER TABLE service_sales ADD COLUMN IF NOT EXISTS handover_kabul_tarihi DATE",
                 "ALTER TABLE service_sales ADD COLUMN IF NOT EXISTS faturalama_tarihi DATE",
                 "ALTER TABLE service_sales ADD COLUMN IF NOT EXISTS commercial_change_type VARCHAR(20)",
+                "ALTER TABLE service_sales ADD COLUMN IF NOT EXISTS commercial_stage VARCHAR(30)",
                 "ALTER TABLE service_sales ADD COLUMN IF NOT EXISTS commercial_change_date DATE",
                 "ALTER TABLE service_sales ADD COLUMN IF NOT EXISTS previous_fiyat NUMERIC(15,2)",
                 "ALTER TABLE service_sales ADD COLUMN IF NOT EXISTS previous_hiz VARCHAR(50)",

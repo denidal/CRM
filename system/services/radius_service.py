@@ -9,17 +9,21 @@ from sqlalchemy.orm import Session
 
 from data.repositories.radius_repo import RadiusRepository
 from data.repositories.service_repo import ServiceSaleRepository
+from system.services.radius_adapter import RadiusSubscriberAdapter
 
 
 class RadiusService:
     def __init__(self, db: Session | None = None) -> None:
         self.db = db
         self.repo = RadiusRepository()
+        self.adapter = RadiusSubscriberAdapter()
         self.services = ServiceSaleRepository(db) if db else None
 
     def search(
         self, q: str = "", limit: int = 100, unassigned_only: bool = False
     ) -> list[dict[str, Any]]:
+        if not self.adapter.enabled():
+            return []
         users = self.repo.search(q=q, limit=limit, unassigned_only=unassigned_only)
         return [
             {
@@ -35,6 +39,8 @@ class RadiusService:
         ]
 
     def get(self, username: str) -> dict[str, Any] | None:
+        if not self.adapter.enabled():
+            return None
         u = self.repo.get(username)
         if not u:
             return None
@@ -86,11 +92,20 @@ class RadiusService:
             "status": sale.status,
         }
         live = None
-        if sale.radius_username:
+        if sale.radius_username and self.adapter.enabled():
             try:
                 live = self.get(sale.radius_username)
+                self.adapter.sync_credentials(sale.radius_username)
+                self.adapter.sync_ip(sale.radius_username, sale.assigned_ip)
             except Exception:
                 live = None
+        elif not self.adapter.enabled():
+            return {
+                "success": True,
+                "payload": payload,
+                "radius_user": None,
+                "message": "RADIUS abone senkronu kapalı",
+            }
         note = f"AAA sync @ {datetime.now().isoformat(timespec='seconds')}"
         if sale.radius_username:
             note += f" user={sale.radius_username}"

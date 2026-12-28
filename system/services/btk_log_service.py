@@ -9,7 +9,7 @@ from typing import Any, Literal
 
 from sqlalchemy import text
 
-from data.config.db import get_app_engine, get_radius_engine
+from data.config.db import get_app_engine, get_radius_engine, radius_enabled
 from system.services.btk_format import (
     HAREKET_ACIKLAMALARI_BTK,
     clean_btk_value,
@@ -80,6 +80,8 @@ def _ensure_ops_table(conn) -> None:
 
 class BtkLogService:
     def generate_oturum(self, hours: int = 1) -> dict[str, Any]:
+        if not radius_enabled():
+            return {"success": True, "content": "", "fileName": "", "recordCount": 0}
         q = text(
             """
             SELECT id, acctuniqueid, kullaniciAdi, ipAdres, oturumBaslamaTarihi,

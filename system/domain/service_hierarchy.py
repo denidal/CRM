@@ -6,7 +6,7 @@ from collections.abc import Iterable, Mapping
 import re
 from typing import Any
 
-SERVICE_TYPES = frozenset({"metro", "wifi", "p2p"})
+SERVICE_TYPES = frozenset({"metro", "wifi", "p2p", "ip"})
 SERVICE_STATUSES = frozenset({"active", "inactive", "cancelled"})
 
 _TYPE_ALIASES: dict[str, str] = {
@@ -20,9 +20,11 @@ _TYPE_ALIASES: dict[str, str] = {
     "ddos": "metro",
     "sunucu barındırma hizmeti": "metro",
     "sunucu barindirma hizmeti": "metro",
-    "ip satınalma": "metro",
-    "ip satinalma": "metro",
-    "ip kiralama hizmeti": "metro",
+    "ip": "ip",
+    "ip satınalma": "ip",
+    "ip satinalma": "ip",
+    "ip kiralama": "ip",
+    "ip kiralama hizmeti": "ip",
     "kurulum aktivasyon": "metro",
     "fatura altı indirim": "metro",
     "fatura alti indirim": "metro",
@@ -51,8 +53,8 @@ L1_CATALOG_RULES: dict[str, dict[str, str]] = {
     "VPN": {"source": "tablo_1", "service_type": "metro", "billing": "Aylık", "suffix": "VPN Hizmeti"},
     "DDOS": {"source": "tablo_1", "service_type": "metro", "billing": "Aylık", "suffix": "DDOS Koruma Hizmeti"},
     "Sunucu Barındırma Hizmeti": {"source": "tablo_2", "service_type": "metro", "billing": "Aylık", "suffix": "Sunucu Barındırma Hizmeti"},
-    "IP Satınalma": {"source": "tablo_3", "service_type": "metro", "billing": "Aylık", "suffix": "IP"},
-    "IP Kiralama Hizmeti": {"source": "tablo_3", "service_type": "metro", "billing": "Aylık", "suffix": "IP"},
+    "IP Satınalma": {"source": "tablo_3", "service_type": "ip", "billing": "Tek Seferlik", "suffix": "IP"},
+    "IP Kiralama Hizmeti": {"source": "tablo_3", "service_type": "ip", "billing": "Aylık", "suffix": "IP"},
     "Kurulum Aktivasyon": {"source": "one_time", "service_type": "metro", "billing": "Tek Seferlik", "suffix": ""},
     "Fatura Altı İndirim": {"source": "one_time", "service_type": "metro", "billing": "Tek Seferlik", "suffix": ""},
     "Damga Vergisi": {"source": "one_time", "service_type": "metro", "billing": "Tek Seferlik", "suffix": ""},

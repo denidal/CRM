@@ -320,7 +320,9 @@
           style="min-width: 190px"
           placeholder="Hız, U veya /subnet ara..."
           oninput="filterCatalogRows()" />
+        {% if not catalog_readonly %}
         <button type="submit" class="btn primary">Tüm Fiyatları Kaydet</button>
+        {% endif %}
       </div>
     </div>
 

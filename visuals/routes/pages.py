@@ -6,7 +6,7 @@ from datetime import date
 from pathlib import Path
 from urllib.parse import quote
 
-from fastapi import APIRouter, Depends, Form, Request
+from fastapi import APIRouter, Depends, Form, HTTPException, Request
 from fastapi.responses import HTMLResponse, RedirectResponse
 from fastapi.templating import Jinja2Templates
 from sqlalchemy import select
@@ -61,17 +61,100 @@ def _customer_code_map(db: Session) -> dict[int, str]:
     }
 
 
-def _all_sales(db: Session) -> list[ServiceSale]:
+def _product_label(db: Session, sale: ServiceSale | dict | None) -> str:
+    if sale is None:
+        return ""
+    getter = sale.get if isinstance(sale, dict) else lambda key, default=None: getattr(sale, key, default)
+    product_id = getter("product_id")
+    if product_id is not None:
+        try:
+            from data.models.product import Product
+
+            product = db.get(Product, int(product_id))
+        except Exception:
+            product = None
+        name = getattr(product, "product_name", None) if product is not None else None
+        if name:
+            return str(name)
+    for key in ("servis_gosterim_adi", "paket_adi", "product_name", "internet_hiz", "l1_servis_adi"):
+        value = getter(key)
+        if value:
+            return str(value)
+    sale_id = getter("id")
+    return f"Servis #{sale_id}" if sale_id is not None else ""
+
+
+def _page_user(request: Request) -> dict:
+    user = getattr(request.state, "user", None)
+    if not user:
+        raise HTTPException(status_code=401, detail="Oturum gerekli")
+    return user
+
+
+def _forbidden(detail: str = "Bu kayda erişim yok.") -> HTMLResponse:
+    return HTMLResponse(detail, status_code=403)
+
+
+def _teknik_users(db: Session) -> list[dict]:
+    from system.services.user_service import UserService
+
+    return [
+        row
+        for row in UserService(db).list_users()
+        if row.get("role_code") == "teknik_ekip" and row.get("is_active")
+    ]
+
+
+def _handover_queue(rows: list[dict], user: dict | None) -> list[dict]:
+    from system.auth.rbac import is_teknik
+
+    if not is_teknik(user):
+        return []
+    items: list[dict] = []
+    for customer in rows:
+        services = list(customer.get("unassigned_services") or [])
+        for loc in customer.get("locations") or []:
+            services.extend(loc.get("services") or [])
+        for srv in services:
+            status = (srv.get("status") or srv.get("durum") or "").strip()
+            if status == "handover" and srv.get("teknik_user_id") is None:
+                items.append(
+                    {
+                        "id": srv.get("id"),
+                        "customer_id": customer.get("id"),
+                        "customer_name": customer.get("otel_adi"),
+                        "product_name": srv.get("product_name")
+                        or srv.get("servis_gosterim_adi")
+                        or srv.get("paket_adi")
+                        or srv.get("internet_hiz")
+                        or srv.get("l1_servis_adi")
+                        or f"Servis #{srv.get('id')}",
+                        "lokasyon_adi": srv.get("lokasyon_adi"),
+                    }
+                )
+    return items
+
+
+def _all_sales(db: Session, user: dict | None = None) -> list[ServiceSale]:
+    from system.auth.rbac import visible_service_ids
+
     stmt = (
         select(ServiceSale)
         .options(
             selectinload(ServiceSale.pop),
             selectinload(ServiceSale.location),
+            selectinload(ServiceSale.b_location),
             selectinload(ServiceSale.customer),
         )
         .order_by(ServiceSale.id.desc())
     )
-    return list(db.scalars(stmt).all())
+    rows = list(db.scalars(stmt).all())
+    if user is None:
+        return rows
+    allowed = visible_service_ids(db, user)
+    if allowed is None:
+        return rows
+    return [sale for sale in rows if sale.id in allowed]
 
 
 def _enrich_rows(
@@ -182,15 +265,14 @@ def _load_customer_and_service_documents(
 
     from data.models.customer_document import CustomerDocument
 
-    rows = (
-        db.execute(
-            select(CustomerDocument)
-            .where(CustomerDocument.customer_id == customer_id)
-            .order_by(CustomerDocument.id.desc())
-        )
-        .scalars()
-        .all()
-    )
+    doc_stmt = select(CustomerDocument).order_by(CustomerDocument.id.desc())
+    if customer_id:
+        doc_stmt = doc_stmt.where(CustomerDocument.customer_id == customer_id)
+    elif service_ids:
+        doc_stmt = doc_stmt.where(CustomerDocument.service_sale_id.in_(service_ids))
+    else:
+        doc_stmt = doc_stmt.where(CustomerDocument.customer_id == customer_id)
+    rows = db.execute(doc_stmt).scalars().all()
     for row in rows:
         doc_id = getattr(row, "id", None)
         doc_type = (getattr(row, "doc_type", None) or "").strip().lower()
@@ -202,6 +284,11 @@ def _load_customer_and_service_documents(
             or getattr(row, "filename", None)
             or f"Doküman #{doc_id}"
         )
+        if svc_id is not None:
+            from system.services.document_upload import display_document_name, standardize_stored_document
+
+            standardize_stored_document(db, row)
+            filename = display_document_name(db, row)
         url = (
             getattr(row, "url", None)
             or getattr(row, "file_url", None)
@@ -231,11 +318,17 @@ def _build_customer_service_tree(
     db: Session,
     q: str | None = None,
     durum: str | None = None,
+    user: dict | None = None,
 ) -> list[dict]:
     from data.models.service_sale import ServiceLocation
+    from system.auth.rbac import visible_customer_ids
 
     raw = CustomerService(db).list_customers(q=q, durum=None)
-    all_sales = list(_all_sales(db))
+    if user is not None:
+        allowed_customers = visible_customer_ids(db, user)
+        if allowed_customers is not None:
+            raw = [c for c in raw if c.id in allowed_customers]
+    all_sales = list(_all_sales(db, user))
     all_service_ids = [
         int(getattr(s, "id"))
         for s in all_sales
@@ -268,6 +361,12 @@ def _build_customer_service_tree(
     sales_by_customer: dict[int, list[dict]] = {}
     for s in all_sales:
         d = sale_dict(s)
+        d["product_name"] = _product_label(db, s)
+        if user is not None:
+            from system.auth.rbac import can_view_commercial, redact_commercial_fields
+
+            if not can_view_commercial(user):
+                redact_commercial_fields(d)
         sid = int(d.get("id") or s.id)
         d["id"] = sid
         loc_id = d.get("location_id")
@@ -455,7 +554,9 @@ def _get_service_sale_or_none(svc_sales: ServiceSaleService, db: Session, servic
         return None
 
     
-def _dashboard_home(db: Session) -> tuple[dict, list[dict], list[dict]]:
+def _dashboard_home(db: Session, user: dict | None = None) -> tuple[dict, list[dict], list[dict]]:
+    from system.auth.rbac import visible_customer_ids
+
     names = _customer_name_map(db)
     codes = _customer_code_map(db)
     customers = [
@@ -463,7 +564,11 @@ def _dashboard_home(db: Session) -> tuple[dict, list[dict], list[dict]]:
         for c in CustomerService(db).list_customers(durum=None)
         if (c.durum or "").casefold() not in {"arsiv", "archived"}
     ]
-    sales = [s for s in _all_sales(db) if (s.status or "active") not in {"cancelled", "archived"}]
+    if user is not None:
+        allowed_customers = visible_customer_ids(db, user)
+        if allowed_customers is not None:
+            customers = [c for c in customers if c.id in allowed_customers]
+    sales = [s for s in _all_sales(db, user) if (s.status or "active") not in {"cancelled", "archived"}]
     rows = _enrich_rows(sales, names, codes)
     rate = _usd_try_rate()
 
@@ -510,8 +615,10 @@ def _dashboard_home(db: Session) -> tuple[dict, list[dict], list[dict]]:
 
 @router.get("/catalog", response_class=HTMLResponse)  # (or whatever your exact path is, e.g., /finance/products)
 def catalog_page(request: Request, db: Session = Depends(get_db)):
+    from system.auth.rbac import can_manage_catalog
     from system.services.finance_service import FinanceService
-    
+
+    user = _page_user(request)
     try:
         saved_prices = FinanceService(db).get_catalog_prices()
     except Exception:
@@ -523,6 +630,7 @@ def catalog_page(request: Request, db: Session = Depends(get_db)):
         {
             "request": request,
             "prices": saved_prices,
+            "catalog_readonly": not can_manage_catalog(user),
             "title": "Ürün ve Fiyat Kataloğu"
         }
     )
@@ -531,22 +639,29 @@ from io import BytesIO
 from fastapi.responses import StreamingResponse
 
 
-def _collect_home_kpis(db: Session) -> dict[str, object]:
+def _collect_home_kpis(db: Session, user: dict | None = None) -> dict[str, object]:
     """KPI numbers from live customer, service, and invoice rows."""
+    from system.auth.rbac import TEKNIK, role_of, visible_customer_ids
+
     try:
         customers = [
             c
             for c in CustomerService(db).list_customers(durum=None)
             if _fold_tr(getattr(c, "durum", None)) not in {"arsiv", "archived"}
         ]
-        sales = [s for s in _all_sales(db) if not _is_closed_sale(s)]
+        if user is not None:
+            allowed_customers = visible_customer_ids(db, user)
+            if allowed_customers is not None:
+                customers = [c for c in customers if c.id in allowed_customers]
+        sales = [s for s in _all_sales(db, user) if not _is_closed_sale(s)]
         rate = _usd_try_rate()
         active_sales = [s for s in sales if _status_key(s.status) in _ACTIVE_STATUS_KEYS]
         installing_sales = [s for s in sales if _status_key(s.status) in _INSTALLING_STATUS_KEYS]
         pending_sales = [s for s in sales if _status_key(s.status) not in _ACTIVE_STATUS_KEYS]
         active_customer_ids = {s.customer_id for s in active_sales if s.customer_id is not None}
-        active_revenue = round(sum(_to_try(s.fiyat, s.para_birimi, rate) for s in active_sales), 2)
-        pending_revenue = round(sum(_pending_revenue_amount(s, rate) for s in pending_sales), 2)
+        hide_money = user is not None and role_of(user) == TEKNIK
+        active_revenue = 0.0 if hide_money else round(sum(_to_try(s.fiyat, s.para_birimi, rate) for s in active_sales), 2)
+        pending_revenue = 0.0 if hide_money else round(sum(_pending_revenue_amount(s, rate) for s in pending_sales), 2)
         try:
             overdue_receivables, overdue_invoices_count = _get_overdue_receivables_parasut(db)
             overdue_note = (
@@ -604,12 +719,13 @@ def _apply_home_kpis(stats: dict, kpis: dict[str, object]) -> None:
 
 @router.get("/", response_class=HTMLResponse)
 def home(request: Request, db: Session = Depends(get_db)):
+    user = _page_user(request)
     try:
-        stats, urgent, offers = _dashboard_home(db)
+        stats, urgent, offers = _dashboard_home(db, user)
         names = _customer_name_map(db)
         codes = _customer_code_map(db)
         enriched_sales = _enrich_rows(
-            [s for s in _all_sales(db) if not _is_closed_sale(s)],
+            [s for s in _all_sales(db, user) if not _is_closed_sale(s)],
             names,
             codes,
         )
@@ -624,7 +740,7 @@ def home(request: Request, db: Session = Depends(get_db)):
         }
         urgent, offers, enriched_sales = [], [], []
 
-    kpis = _collect_home_kpis(db)
+    kpis = _collect_home_kpis(db, user)
     _apply_home_kpis(stats, kpis)
 
     return templates.TemplateResponse(
@@ -713,19 +829,33 @@ def _export_line(customer: object | None, sale: ServiceSale | None, status_label
     ]
 
 
-def _crm_export_rows(db: Session, include_customers_without_services: bool) -> list[list]:
+def _crm_export_rows(
+    db: Session,
+    include_customers_without_services: bool,
+    user: dict | None = None,
+) -> list[list]:
     from data.models.service_sale import SERVICE_STATUSES
+    from system.auth.rbac import TEKNIK, role_of, visible_customer_ids
 
     status_labels = {key: label for key, label in SERVICE_STATUSES}
     customers = CustomerService(db).list_customers(durum=None)
+    if user is not None:
+        allowed_customers = visible_customer_ids(db, user)
+        if allowed_customers is not None:
+            customers = [c for c in customers if c.id in allowed_customers]
     by_id = {c.id: c for c in customers}
     seen_customer_ids: set[int] = set()
     rows: list[list] = []
-    for sale in _all_sales(db):
+    hide_money = user is not None and role_of(user) == TEKNIK
+    for sale in _all_sales(db, user):
         customer = sale.customer or by_id.get(sale.customer_id)
         if sale.customer_id is not None:
             seen_customer_ids.add(int(sale.customer_id))
-        rows.append(_export_line(customer, sale, status_labels))
+        line = _export_line(customer, sale, status_labels)
+        if hide_money:
+            line[6] = ""
+            line[7] = ""
+        rows.append(line)
     if include_customers_without_services:
         for customer in customers:
             if customer.id in seen_customer_ids:
@@ -736,7 +866,13 @@ def _crm_export_rows(db: Session, include_customers_without_services: bool) -> l
     return rows
 
 
-def _xlsx_response(db: Session, *, include_customers_without_services: bool, filename: str):
+def _xlsx_response(
+    db: Session,
+    *,
+    include_customers_without_services: bool,
+    filename: str,
+    user: dict | None = None,
+):
     try:
         import openpyxl
     except ImportError:
@@ -746,7 +882,7 @@ def _xlsx_response(db: Session, *, include_customers_without_services: bool, fil
     ws = wb.active
     ws.title = "Müşteriler" if include_customers_without_services else "Servisler"
     ws.append(_EXPORT_HEADERS)
-    for line in _crm_export_rows(db, include_customers_without_services):
+    for line in _crm_export_rows(db, include_customers_without_services, user):
         ws.append(line)
 
     buf = BytesIO()
@@ -760,20 +896,22 @@ def _xlsx_response(db: Session, *, include_customers_without_services: bool, fil
 
 
 @router.get("/customers/export")
-def customers_excel_export(db: Session = Depends(get_db)):
+def customers_excel_export(request: Request, db: Session = Depends(get_db)):
     return _xlsx_response(
         db,
         include_customers_without_services=True,
         filename=f"musteriler_{date.today().isoformat()}.xlsx",
+        user=_page_user(request),
     )
 
 
 @router.get("/servisler/export")
-def services_excel_export(db: Session = Depends(get_db)):
+def services_excel_export(request: Request, db: Session = Depends(get_db)):
     return _xlsx_response(
         db,
         include_customers_without_services=False,
         filename=f"servisler_{date.today().isoformat()}.xlsx",
+        user=_page_user(request),
     )
 
 
@@ -784,7 +922,96 @@ def dashboard_excel_export():
 
 @router.get("/login", response_class=HTMLResponse)
 def login_page(request: Request):
-    return templates.TemplateResponse(request, "auth/login.html", {"title": "Giriş", "error": None})
+    if getattr(request.state, "user", None):
+        return RedirectResponse("/", status_code=303)
+    return templates.TemplateResponse(
+        request,
+        "auth/login.html",
+        {
+            "title": "Giriş",
+            "error": None,
+            "notice": None,
+            "next_url": request.query_params.get("next") or "/",
+        },
+    )
+
+
+@router.post("/login")
+def login_submit(
+    request: Request,
+    email: str = Form(""),
+    username: str = Form(""),
+    password: str = Form(...),
+    next: str = Form("/"),
+    db: Session = Depends(get_db),
+):
+    from system.auth.guards import COOKIE_NAME
+    from system.services.auth_service import AuthService
+
+    identity = (email or username).strip()
+    try:
+        result = AuthService(db).login(identity, password)
+    except ValueError as exc:
+        return templates.TemplateResponse(
+            request,
+            "auth/login.html",
+            {"title": "Giriş", "error": str(exc), "next_url": next or "/", "notice": None},
+            status_code=401,
+        )
+    target = next if next.startswith("/") and not next.startswith("//") else "/"
+    response = RedirectResponse(target, status_code=303)
+    response.set_cookie(COOKIE_NAME, result["token"], httponly=True, samesite="lax", path="/")
+    return response
+
+
+@router.get("/logout")
+def logout():
+    from system.auth.guards import COOKIE_NAME
+
+    response = RedirectResponse("/login", status_code=303)
+    response.delete_cookie(COOKIE_NAME, path="/")
+    return response
+
+
+@router.get("/register", response_class=HTMLResponse)
+def register_page(request: Request):
+    return templates.TemplateResponse(
+        request,
+        "auth/register.html",
+        {"title": "Kayıt", "error": None, "notice": None},
+    )
+
+
+@router.post("/register")
+def register_submit(
+    request: Request,
+    email: str = Form(...),
+    password: str = Form(...),
+    full_name: str = Form(""),
+    db: Session = Depends(get_db),
+):
+    from system.services.user_service import UserService
+
+    users = UserService(db)
+    users.ensure_schema()
+    try:
+        users.register_pending(email=email, password=password, full_name=full_name)
+    except ValueError as exc:
+        return templates.TemplateResponse(
+            request,
+            "auth/register.html",
+            {"title": "Kayıt", "error": str(exc), "notice": None},
+            status_code=400,
+        )
+    return templates.TemplateResponse(
+        request,
+        "auth/register.html",
+        {
+            "title": "Kayıt",
+            "error": None,
+            "notice": "Kayıt alındı. Yönetici onayından sonra giriş yapabilirsiniz.",
+        },
+    )
 
 
 @router.get("/customers", response_class=HTMLResponse)
@@ -795,19 +1022,22 @@ def customers_list(
     export: str | None = None,
     db: Session = Depends(get_db),
 ):
+    user = _page_user(request)
     if export:
         return _xlsx_response(
             db,
             include_customers_without_services=True,
             filename=f"musteriler_{date.today().isoformat()}.xlsx",
+            user=user,
         )
-    rows = _build_customer_service_tree(db, q=q, durum=durum)
+    rows = _build_customer_service_tree(db, q=q, durum=durum, user=user)
 
     return templates.TemplateResponse(
         request,
         "customers/list.html",
         {
             "customers": rows,
+            "handover_queue": _handover_queue(rows, user),
             "q": q or "",
             "total_count": len(rows),
             "title": "Müşteri & Servisler",
@@ -821,15 +1051,18 @@ def servisler_list(
     type: str | None = None,
     urgent: int = 0,
     export: str | None = None,
+    customer_id: int | None = None,
     db: Session = Depends(get_db),
 ):
+    user = _page_user(request)
     if export:
         return _xlsx_response(
             db,
             include_customers_without_services=False,
             filename=f"servisler_{date.today().isoformat()}.xlsx",
+            user=user,
         )
-    rows = _build_customer_service_tree(db, q=q)
+    rows = _build_customer_service_tree(db, q=q, user=user)
     if type or urgent:
         for cust in rows:
             for loc in cust["locations"]:
@@ -855,9 +1088,11 @@ def servisler_list(
         "customers/list.html",
         {
             "customers": rows,
+            "handover_queue": _handover_queue(rows, user),
             "q": q or "",
             "total_count": len(rows),
             "title": "Müşteri & Servisler",
+            "focus_customer_id": customer_id,
         },
     )
 
@@ -870,8 +1105,14 @@ def servis_new_form(
 ):
     from data.models.customer_address import CustomerAddress
     from data.models.service_sale import COMMITMENT_OPTIONS, SERVICE_STATUSES
+    from system.auth.rbac import TEKNIK, can_access_customer, role_of
     from system.services.finance_service import FinanceService
 
+    user = _page_user(request)
+    if role_of(user) == TEKNIK:
+        return _forbidden("Servis oluşturma bu rol için kapalı.")
+    if customer_id and not can_access_customer(db, user, customer_id):
+        return _forbidden("Bu müşteri kaydına erişim yok.")
     svc_sales = ServiceSaleService(db)
     try:
         fin = FinanceService(db)
@@ -1021,14 +1262,38 @@ def servis_new_form(
 from fastapi.responses import FileResponse
 
 @router.get("/documents/{doc_id}/file")
-def download_customer_document(doc_id: int, db: Session = Depends(get_db)):
+def download_customer_document(doc_id: int, request: Request, db: Session = Depends(get_db)):
+    from system.auth.rbac import can_access_customer, can_access_service
+
+    user = _page_user(request)
     doc = db.get(CustomerDocument, doc_id)
     if not doc:
         return HTMLResponse("Belge bulunamadı", status_code=404)
+    if doc.service_sale_id:
+        sale = db.get(ServiceSale, doc.service_sale_id)
+        if not can_access_service(db, user, sale):
+            return _forbidden("Bu belgeye erişim yok.")
+    elif not can_access_customer(db, user, doc.customer_id):
+        return _forbidden("Bu belgeye erişim yok.")
+    from system.services.document_upload import display_document_name, standardize_stored_document
+
+    if doc.service_sale_id is not None:
+        standardize_stored_document(db, doc)
     path = Path(doc.stored_path)
+    if not path.is_absolute():
+        path = Path(__file__).resolve().parents[2] / path
     if not path.exists():
         return HTMLResponse("Dosya diskte bulunamadı", status_code=404)
-    return FileResponse(path=path, filename=doc.original_filename, media_type=doc.content_type or "application/octet-stream")
+    download_name = (
+        display_document_name(db, doc)
+        if doc.service_sale_id is not None
+        else (doc.original_filename or path.name)
+    )
+    return FileResponse(
+        path=path,
+        filename=download_name,
+        media_type=doc.content_type or "application/octet-stream",
+    )
 
     
 @router.get("/favicon.ico", include_in_schema=False)
@@ -1067,6 +1332,7 @@ async def servis_create(
     unit_price: str = Form(...),
     quantity: str = Form("1"),
     start_date: str = Form(""),
+    tahmini_kurulum_tarihi: str = Form(""),
     end_date: str = Form(""),
     durum: str = Form("teklif"),
     acc_mnger: str = Form(""),
@@ -1093,10 +1359,23 @@ async def servis_create(
     from system.domain.service_hierarchy import normalize_service_type
     from system.services.finance_service import FinanceService
 
-    raw_type_source = (service_type or l1_servis_adi or "internet").strip().lower()
-    resolved_service_type = (
-        "p2p" if raw_type_source == "p2p" else normalize_service_type(raw_type_source)
-    )
+    from system.auth.rbac import TEKNIK, can_access_customer, role_of
+    from system.domain.service_hierarchy import get_l1_rule
+
+    user = _page_user(request)
+    if role_of(user) == TEKNIK:
+        return _forbidden("Servis oluşturma bu rol için kapalı.")
+    if not can_access_customer(db, user, customer_id):
+        return _forbidden("Bu müşteri kaydına erişim yok.")
+
+    l1_rule = get_l1_rule(l1_servis_adi)
+    if l1_rule:
+        resolved_service_type = l1_rule["service_type"]
+    else:
+        raw_type_source = (service_type or l1_servis_adi or "internet").strip().lower()
+        resolved_service_type = (
+            "p2p" if raw_type_source == "p2p" else normalize_service_type(raw_type_source)
+        )
 
     parsed_related_id = int(related_service_id) if related_service_id.strip().isdigit() else None
     parsed_is_related = (
@@ -1142,6 +1421,7 @@ async def servis_create(
             "fiyat": clean_price * clean_qty,
             "para_birimi": "TL",
             "sozlesme_baslangic_tarihi": start_date or None,
+            "tahmini_kurulum_tarihi": tahmini_kurulum_tarihi or None,
             "sozlesme_bitis_tarihi": end_date or None,
             "status": "teklif",
             "contract_durum": "teklif",
@@ -1338,13 +1618,26 @@ async def servis_create(
 from fastapi import Depends, File, Form, Request, UploadFile
 
 @router.post("/customers/{customer_id}/archive")
-def customer_archive(customer_id: int, db: Session = Depends(get_db)):
+def customer_archive(customer_id: int, request: Request, db: Session = Depends(get_db)):
+    from system.auth.rbac import assert_customer_access, is_admin
+
+    user = _page_user(request)
+    if not is_admin(user):
+        return _forbidden("Arşivleme yalnızca yönetici içindir.")
+    try:
+        assert_customer_access(db, user, customer_id)
+    except HTTPException as exc:
+        return _forbidden(str(exc.detail))
     CustomerService(db).repo.archive(customer_id)
     return RedirectResponse("/customers", status_code=303)
 
 
 @router.get("/customers/new", response_class=HTMLResponse)
 def customer_create_form(request: Request):
+    from system.auth.rbac import can_create_customer
+
+    if not can_create_customer(_page_user(request)):
+        return _forbidden("Müşteri oluşturma bu rol için kapalı.")
     return templates.TemplateResponse(
         request,
         "customers/create.html",
@@ -1393,6 +1686,10 @@ async def customer_upload_document(
     doc_type: str = Form("msa"),
     db: Session = Depends(get_db),
 ):
+    from system.auth.rbac import can_access_customer
+
+    if not can_access_customer(db, _page_user(request), customer_id):
+        return _forbidden("Bu müşteri kaydına erişim yok.")
     upload = document or file
     if upload is None or not (upload.filename or "").strip():
         return RedirectResponse(f"/customers/{customer_id}?doc_error=missing_file", status_code=303)
@@ -1426,6 +1723,11 @@ async def customer_create_submit(
     request: Request,
     db: Session = Depends(get_db),
 ):
+    from system.auth.rbac import apply_created_customer_scope, can_create_customer
+
+    user = _page_user(request)
+    if not can_create_customer(user):
+        return _forbidden("Müşteri oluşturma bu rol için kapalı.")
     raw = await request.form()
     form: dict[str, str] = {}
     uploaded_files: dict[str, dict] = {}
@@ -1464,6 +1766,7 @@ async def customer_create_submit(
             }
         ]
         c = CustomerService(db).create(form, addresses=addresses, documents=uploaded_files)
+        apply_created_customer_scope(db, user, c)
         return RedirectResponse(f"/customers/{c.id}", status_code=303)
     except ValueError as exc:
         return templates.TemplateResponse(
@@ -1481,25 +1784,46 @@ async def customer_create_submit(
     
 @router.get("/customers/{customer_id}", response_class=HTMLResponse)
 def customer_detail(request: Request, customer_id: int, db: Session = Depends(get_db)):
+    from system.auth.rbac import can_access_customer
+
+    user = _page_user(request)
+    if not can_access_customer(db, user, customer_id):
+        return _forbidden("Bu müşteri kaydına erişim yok.")
     svc = CustomerService(db)
     try:
         customer = svc.ensure_addresses(customer_id)
     except ValueError:
         return HTMLResponse("Müşteri bulunamadı", status_code=404)
 
+    from system.auth.rbac import can_view_commercial, redact_commercial_fields, visible_service_ids
+
     raw_services = ServiceSaleService(db).list_for_customer(customer_id)
-    services = [sale_dict(s) for s in raw_services]
+    allowed_services = visible_service_ids(db, user)
+    if allowed_services is not None:
+        raw_services = [s for s in raw_services if getattr(s, "id", None) in allowed_services]
+    services = []
+    for sale in raw_services:
+        item = sale_dict(sale)
+        item["product_name"] = _product_label(db, sale)
+        if not can_view_commercial(user):
+            redact_commercial_fields(item)
+        services.append(item)
 
     try:
         abone_rows = IssRepository(db).list_by_customer(customer_id)
     except Exception:
         abone_rows = []
 
+    visible_ids = [getattr(s, "id", None) for s in raw_services if getattr(s, "id", None) is not None]
     customer_docs, service_docs_by_service_id = _load_customer_and_service_documents(
         db=db,
         customer_id=customer_id,
-        service_ids=[getattr(s, "id", None) for s in raw_services if getattr(s, "id", None) is not None],
+        service_ids=visible_ids,
     )
+    if allowed_services is not None:
+        service_docs_by_service_id = {
+            sid: docs for sid, docs in service_docs_by_service_id.items() if sid in allowed_services
+        }
 
     services_by_id: dict[int, dict] = {}
     for svc_item in services:
@@ -1517,19 +1841,41 @@ def customer_detail(request: Request, customer_id: int, db: Session = Depends(ge
         if sid is not None:
             services_by_id[int(sid)] = svc_item
 
-    tree_rows = _build_customer_service_tree(db)
+    tree_rows = _build_customer_service_tree(db, user=user)
     customer_row = next(
         (row for row in tree_rows if int(row.get("id")) == int(customer.id)),
         None,
     )
     service_tree = customer_row.get("locations", []) if customer_row else []
     for loc_entry in service_tree:
+        loc_entry["services"] = [
+            srv_entry
+            for srv_entry in loc_entry.get("services", [])
+            if srv_entry.get("id") is not None and int(srv_entry.get("id")) in services_by_id
+        ]
         for srv_entry in loc_entry.get("services", []):
             sid = srv_entry.get("id")
             if sid is not None and int(sid) in services_by_id:
-                srv_entry["documents"] = services_by_id[int(sid)]["documents"]
-                srv_entry["contract_doc"] = services_by_id[int(sid)]["contract_doc"]
-                srv_entry["order_form_doc"] = services_by_id[int(sid)]["order_form_doc"]
+                source = services_by_id[int(sid)]
+                srv_entry["documents"] = source["documents"]
+                srv_entry["contract_doc"] = source["contract_doc"]
+                srv_entry["order_form_doc"] = source["order_form_doc"]
+                srv_entry["product_name"] = source.get("product_name") or srv_entry.get("product_name")
+                for key in (
+                    "l1_servis_adi",
+                    "internet_hiz",
+                    "paket_adi",
+                    "servis_gosterim_adi",
+                    "a_ucu",
+                    "lokasyon_adi",
+                    "vlan_id",
+                    "assigned_ip",
+                    "hat_no",
+                    "status",
+                    "durum",
+                ):
+                    if srv_entry.get(key) is None and source.get(key) is not None:
+                        srv_entry[key] = source.get(key)
 
     return templates.TemplateResponse(
         request,
@@ -1603,6 +1949,132 @@ def _get_overdue_receivables_parasut(db: Session) -> tuple[float, int]:
             overdue_count += 1
     return round(total_overdue, 2), overdue_count
 
+def _catalog_change_options(db: Session, sale) -> list[dict[str, object]]:
+    from system.services.finance_service import FinanceService
+
+    try:
+        prices = FinanceService(db).get_catalog_prices() or {}
+    except Exception:
+        db.rollback()
+        prices = {}
+    l1 = (getattr(sale, "l1_servis_adi", None) or "").strip()
+    term = (getattr(sale, "taahhut_suresi", None) or "taahhutsuz").strip()
+    tier = "24" if term == "24_ay" else "12" if term == "12_ay" else "tarife"
+    group = {
+        "ME RS Internet Hizmeti": "metro",
+        "ME IF Internet Hizmeti": "metro",
+        "WIFI Internet Hizmeti": "wifi",
+        "P2P Kapasite Hizmeti": "p2p",
+        "MPLS VPN Hizmeti": "mpls",
+        "VPN Hizmeti": "vpn",
+        "DDOS Hizmeti": "ddos",
+    }.get(l1)
+    options: list[dict[str, object]] = []
+    if l1 == "Sunucu Barındırma Hizmeti":
+        for key, value in prices.items():
+            if str(key).startswith("kabin_fiyat_") and value is not None:
+                label = str(key).removeprefix("kabin_fiyat_")
+                label = label.upper() if label.upper().endswith("U") else f"{label.upper()}U"
+                options.append({"label": label, "price": float(value)})
+        return options
+    if l1 in {"IP Satınalma", "IP Kiralama Hizmeti"}:
+        for key, value in prices.items():
+            if str(key).startswith("ip_fiyat_") and value is not None:
+                options.append({"label": f"/{str(key).removeprefix('ip_fiyat_')}", "price": float(value)})
+        return options
+    if not group:
+        return options
+    prefix = f"{group}_{tier}_"
+    found = False
+    for key, value in prices.items():
+        raw = str(key)
+        if raw.startswith(prefix) and value is not None:
+            speed = raw[len(prefix):]
+            label = f"{speed} Mbps" if speed.isdigit() else speed.replace("_", " ")
+            options.append({"label": label, "price": float(value)})
+            found = True
+    if not found and group != "metro":
+        prefix = f"metro_{tier}_"
+        for key, value in prices.items():
+            raw = str(key)
+            if raw.startswith(prefix) and value is not None:
+                speed = raw[len(prefix):]
+                label = f"{speed} Mbps" if speed.isdigit() else speed.replace("_", " ")
+                options.append({"label": label, "price": float(value)})
+    options.sort(key=lambda item: str(item["label"]))
+    return options
+
+
+def _next_lifecycle_action(sale, documents: list) -> dict[str, object] | None:
+    from system.domain.status_flow import STEP_ACTORS, audit_field, next_forward_status
+
+    stage = (getattr(sale, "commercial_stage", None) or "").strip()
+    if stage == "pending_teknik":
+        return {
+            "action": "commercial_confirm",
+            "status": "",
+            "label": "Teknik onay",
+            "actor": "teknik_ekip",
+            "note": "VLAN ve teknik alanlar düzenlenebilir. Sonraki adım: faturalama.",
+            "missing": [],
+        }
+    if stage == "pending_faturalama":
+        return {
+            "action": "status",
+            "status": "faturalama",
+            "label": "Faturalama",
+            "actor": "acc_mnger",
+            "note": "Kıst, faturalama tarihinden bölünür.",
+            "missing": [],
+        }
+    if stage == "pending_release":
+        return {
+            "action": "cancel_release",
+            "status": "",
+            "label": "IP'yi havuza döndür",
+            "actor": "teknik_ekip",
+            "note": "Atanmış IP available durumuna alınır.",
+            "missing": [],
+        }
+    if stage == "pending_finalize":
+        return {
+            "action": "cancel_finalize",
+            "status": "",
+            "label": "İptali kesinleştir",
+            "actor": "acc_mnger",
+            "note": "Kıst ay başından iptal gününe kadar yazılır.",
+            "missing": [],
+        }
+
+    nxt = next_forward_status(getattr(sale, "status", None))
+    if not nxt:
+        return None
+    key, label = nxt
+    types = {(doc.get("doc_type") or "").strip().lower() for doc in documents}
+    missing: list[str] = []
+    if key == "kurulum" and "siparis_formu" not in types:
+        missing.append("Sipariş formu yüklenmelidir")
+    if key == "handover":
+        if "servis_sozlesmesi" not in types:
+            missing.append("Servis sözleşmesi yüklenmelidir")
+        if not getattr(sale, "kurulum_baslangic_tarihi", None):
+            missing.append("Kurulum başlangıç tarihi girilmelidir")
+    if key == "satis_onay" and not getattr(sale, "kurulum_tamamlanma_tarihi", None):
+        missing.append("Kurulum tamamlanma tarihi girilmelidir")
+    if key == "faturalama" and not getattr(sale, "handover_kabul_tarihi", None):
+        missing.append("Handover kabul tarihi girilmelidir")
+    meta = audit_field(key)
+    date_label = meta[1] if meta else ""
+    return {
+        "action": "status",
+        "status": key,
+        "label": label,
+        "actor": STEP_ACTORS.get(key, "acc_mnger"),
+        "note": f"Kayıt: {date_label}",
+        "missing": missing,
+    }
+
+
 def _master_form_context(db: Session) -> dict[str, object]:
     from system.services.master_data_service import MasterDataService
 
@@ -1630,6 +2102,11 @@ async def customer_add_location_json(
     customer_id: int,
     db: Session = Depends(get_db),
 ):
+    from system.auth.rbac import can_access_customer
+
+    user = _page_user(request)
+    if not can_access_customer(db, user, customer_id):
+        return JSONResponse({"ok": False, "error": "Bu müşteri kaydına erişim yok."}, status_code=403)
     content_type = request.headers.get("content-type", "")
     payload = await request.json() if "application/json" in content_type else dict(await request.form())
 
@@ -1679,6 +2156,10 @@ async def customer_add_location_json(
 
 @router.post("/customers/{customer_id}/update")
 async def customer_update(request: Request, customer_id: int, db: Session = Depends(get_db)):
+    from system.auth.rbac import can_access_customer
+
+    if not can_access_customer(db, _page_user(request), customer_id):
+        return _forbidden("Bu müşteri kaydına erişim yok.")
     form = dict(await request.form())
     try:
         CustomerService(db).update(customer_id, form)
@@ -1689,6 +2170,10 @@ async def customer_update(request: Request, customer_id: int, db: Session = Depe
 
 @router.post("/customers/{customer_id}/addresses")
 async def customer_add_address(request: Request, customer_id: int, db: Session = Depends(get_db)):
+    from system.auth.rbac import can_access_customer
+
+    if not can_access_customer(db, _page_user(request), customer_id):
+        return _forbidden("Bu müşteri kaydına erişim yok.")
     form = dict(await request.form())
     form["is_primary"] = form.get("is_primary") in {"1", "true", "on", "yes"}
     try:
@@ -1699,7 +2184,11 @@ async def customer_add_address(request: Request, customer_id: int, db: Session =
 
 
 @router.post("/customers/{customer_id}/addresses/{address_id}/delete")
-def customer_delete_address(customer_id: int, address_id: int, db: Session = Depends(get_db)):
+def customer_delete_address(customer_id: int, address_id: int, request: Request, db: Session = Depends(get_db)):
+    from system.auth.rbac import can_access_customer
+
+    if not can_access_customer(db, _page_user(request), customer_id):
+        return _forbidden("Bu müşteri kaydına erişim yok.")
     try:
         CustomerService(db).delete_address(address_id)
     except ValueError as exc:
@@ -1712,6 +2201,10 @@ async def customer_add_address_json(
     customer_id: int,
     db: Session = Depends(get_db),
 ):
+    from system.auth.rbac import can_access_customer
+
+    if not can_access_customer(db, _page_user(request), customer_id):
+        return JSONResponse({"ok": False, "error": "Bu müşteri kaydına erişim yok."}, status_code=403)
     content_type = request.headers.get("content-type", "")
     if "application/json" in content_type:
         payload = await request.json()
@@ -1762,7 +2255,7 @@ def service_form_legacy(customer_id: int):
 @router.get("/archive", response_class=HTMLResponse)
 def archive_page(request: Request, db: Session = Depends(get_db)):
     names = _customer_name_map(db)
-    rows = _enrich_rows(_all_sales(db), names)
+    rows = _enrich_rows(_all_sales(db, _page_user(request)), names)
     rows = [
         r
         for r in rows
@@ -1862,10 +2355,21 @@ def service_detail(request: Request, service_id: int, db: Session = Depends(get_
     from data.models.service_sale import COMMITMENT_OPTIONS, SERVICE_STATUSES
     from system.domain.status_flow import next_forward_status
 
+    from system.auth.rbac import (
+        can_access_service,
+        can_assign_handover,
+        can_claim_service,
+        can_mutate_service,
+        can_view_commercial,
+    )
+
+    user = _page_user(request)
     svc_sales = ServiceSaleService(db)
     sale = svc_sales.get(service_id)
     if not sale:
         return HTMLResponse("Hizmet bulunamadı", status_code=404)
+    if not can_access_service(db, user, sale):
+        return _forbidden("Bu servis kaydına erişim yok.")
 
     customer = CustomerService(db).get(sale.customer_id)
     locations = svc_sales.list_locations_for_customer(sale.customer_id)
@@ -1883,7 +2387,10 @@ def service_detail(request: Request, service_id: int, db: Session = Depends(get_
         if doc_id in seen_doc_ids:
             continue
         seen_doc_ids.add(doc_id)
-        filename = getattr(doc, "original_filename", None) or f"Doküman #{doc_id}"
+        from system.services.document_upload import display_document_name, standardize_stored_document
+
+        standardize_stored_document(db, doc)
+        filename = display_document_name(db, doc)
         service_documents.append(
             {
                 "id": doc_id,
@@ -1902,6 +2409,24 @@ def service_detail(request: Request, service_id: int, db: Session = Depends(get_
     ]
 
     row = sale_dict(sale)
+    row["product_name"] = _product_label(db, sale)
+    if row.get("lokasyon_adi") is None and getattr(sale, "location", None) is not None:
+        row["lokasyon_adi"] = sale.location.lokasyon_adi
+    if row.get("a_ucu") is None and customer is not None:
+        row["a_ucu"] = getattr(customer, "otel_adres", None)
+    if not can_view_commercial(user):
+        from system.auth.rbac import redact_commercial_fields
+
+        redact_commercial_fields(row)
+    from system.domain.service_hierarchy import get_l1_rule
+
+    l1_rule = get_l1_rule(sale.l1_servis_adi)
+    if l1_rule:
+        row["service_type"] = l1_rule["service_type"]
+        if sale.service_type != l1_rule["service_type"]:
+            sale.service_type = l1_rule["service_type"]
+            db.add(sale)
+            db.commit()
     row["customer_name"] = customer.otel_adi if customer else f"#{sale.customer_id}"
     row["musteri_no"] = (
         (customer.musteri_no or f"MST{customer.id:03d}")
@@ -1913,6 +2438,7 @@ def service_detail(request: Request, service_id: int, db: Session = Depends(get_
     row["contracts"] = contracts
     row["contract_doc"] = contracts[0] if contracts else None
     row["order_form_doc"] = order_forms[0] if order_forms else None
+    db.commit()
 
     return templates.TemplateResponse(
         request,
@@ -1929,12 +2455,63 @@ def service_detail(request: Request, service_id: int, db: Session = Depends(get_
             "contracts": contracts,
             "statuses": SERVICE_STATUSES,
             "next_status": next_forward_status(sale.status),
+            "next_action": _next_lifecycle_action(sale, service_documents),
+            "catalog_options": _catalog_change_options(db, sale) if can_view_commercial(user) else [],
             "commitments": COMMITMENT_OPTIONS,
             "saved": request.query_params.get("saved") == "1",
             "error": request.query_params.get("error"),
+            "show_commercial": can_view_commercial(user),
+            "can_mutate": can_mutate_service(user, sale),
+            "can_claim": can_claim_service(user, sale),
+            "can_assign": can_assign_handover(user) and (sale.status or "") == "handover",
+            "teknik_users": _teknik_users(db),
             "title": f"Servis Detayı · #{service_id}",
         },
     )
+
+@router.post("/services/{service_id}/claim")
+def service_claim(request: Request, service_id: int, db: Session = Depends(get_db)):
+    from system.auth.rbac import claim_handover_service
+
+    user = _page_user(request)
+    try:
+        claim_handover_service(db, user, service_id)
+    except HTTPException as exc:
+        if exc.status_code == 409:
+            accept = request.headers.get("accept", "")
+            if "application/json" in accept and "text/html" not in accept:
+                return JSONResponse({"detail": exc.detail}, status_code=409)
+            return HTMLResponse(str(exc.detail), status_code=409)
+        if exc.status_code == 404:
+            return HTMLResponse(str(exc.detail), status_code=404)
+        return _forbidden(str(exc.detail))
+    accept = request.headers.get("accept", "")
+    if "application/json" in accept and "text/html" not in accept:
+        return JSONResponse({"success": True, "service_id": service_id})
+    return RedirectResponse(f"/services/{service_id}?saved=1", status_code=303)
+
+
+@router.post("/services/{service_id}/assign")
+async def service_assign(request: Request, service_id: int, db: Session = Depends(get_db)):
+    from system.auth.rbac import assign_handover_service
+
+    user = _page_user(request)
+    form = await request.form()
+    raw = str(form.get("teknik_user_id") or "").strip()
+    if not raw.isdigit():
+        return RedirectResponse(f"/services/{service_id}?error={quote('Teknik ekip seçilmelidir.')}", status_code=303)
+    try:
+        assign_handover_service(db, user, service_id, int(raw))
+    except HTTPException as exc:
+        if exc.status_code == 409:
+            return RedirectResponse(f"/services/{service_id}?error={quote(str(exc.detail))}", status_code=303)
+        if exc.status_code == 404:
+            return HTMLResponse(str(exc.detail), status_code=404)
+        if exc.status_code == 400:
+            return RedirectResponse(f"/services/{service_id}?error={quote(str(exc.detail))}", status_code=303)
+        return _forbidden(str(exc.detail))
+    return RedirectResponse(f"/services/{service_id}?saved=1", status_code=303)
+
 
 @router.post("/services/{service_id}")
 async def service_update(
@@ -1971,6 +2548,7 @@ async def service_update(
     hat_no: str = Form(""),
     notes: str = Form(""),
     status_note: str = Form(""),
+    changed_by: str = Form("yonetici"),
     teklif_giris_tarihi: str = Form(""),
     kurulum_baslangic_tarihi: str = Form(""),
     kurulum_tamamlanma_tarihi: str = Form(""),
@@ -1983,10 +2561,17 @@ async def service_update(
     from data.models.service_sale import COMMITMENT_OPTIONS, SERVICE_STATUSES
     from system.domain.status_flow import next_forward_status
 
+    from system.auth.rbac import TEKNIK, assert_service_mutate, role_of
+
+    user = _page_user(request)
     svc_sales = ServiceSaleService(db)
     sale = svc_sales.get(service_id)
     if not sale:
         return HTMLResponse("Hizmet bulunamadı", status_code=404)
+    try:
+        assert_service_mutate(db, user, sale)
+    except HTTPException as exc:
+        return _forbidden(str(exc.detail))
 
     previous_status = (getattr(sale, "status", None) or "").strip()
 
@@ -2033,12 +2618,35 @@ async def service_update(
         "hat_no": hat_no.strip() or None,
         "notes": notes.strip() or None,
         "status_note": status_note.strip() or None,
+        "changed_by": changed_by.strip() or "yonetici",
         "teklif_giris_tarihi": teklif_giris_tarihi.strip() or None,
         "kurulum_baslangic_tarihi": kurulum_baslangic_tarihi.strip() or None,
         "kurulum_tamamlanma_tarihi": kurulum_tamamlanma_tarihi.strip() or None,
         "handover_kabul_tarihi": handover_kabul_tarihi.strip() or None,
         "faturalama_tarihi": faturalama_tarihi.strip() or None,
     }
+    if role_of(user) == TEKNIK:
+        payload = {
+            "location_id": payload["location_id"],
+            "vlan_id": payload["vlan_id"],
+            "port_id": payload["port_id"],
+            "assigned_ip": payload["assigned_ip"],
+            "ip_source": payload["ip_source"],
+            "ip_pool_id": payload["ip_pool_id"],
+            "switch_name": payload["switch_name"],
+            "pop_id": payload["pop_id"],
+            "hat_no": payload["hat_no"],
+            "radius_username": payload["radius_username"],
+            "tedarikci_devre_no": payload["tedarikci_devre_no"],
+            "notes": payload["notes"],
+            "kurulum_baslangic_tarihi": payload["kurulum_baslangic_tarihi"],
+            "kurulum_tamamlanma_tarihi": payload["kurulum_tamamlanma_tarihi"],
+            "handover_kabul_tarihi": payload["handover_kabul_tarihi"],
+            "changed_by": "teknik_ekip",
+        }
+    from system.auth.rbac import actor_snapshot
+
+    payload.update(actor_snapshot(user))
 
     try:
         updated_sale = svc_sales.update_service(service_id, payload) or sale
@@ -2096,6 +2704,8 @@ async def service_update(
                 "pops": PopRepository(db).list(only_active=True),
                 "statuses": SERVICE_STATUSES,
                 "next_status": next_forward_status(sale.status),
+                "next_action": _next_lifecycle_action(sale, []),
+                "catalog_options": _catalog_change_options(db, sale),
                 "commitments": COMMITMENT_OPTIONS,
                 "saved": False,
                 "error": str(exc),
@@ -2105,8 +2715,63 @@ async def service_update(
         )
 
 
+@router.post("/services/{service_id}/transition")
+def service_transition(
+    request: Request,
+    service_id: int,
+    action: str = Form("status"),
+    status: str = Form(""),
+    changed_by: str = Form("acc_mnger"),
+    status_note: str = Form(""),
+    db: Session = Depends(get_db),
+):
+    from system.auth.rbac import assert_lifecycle_actor, assert_service_mutate, actor_for_user, is_admin
+
+    user = _page_user(request)
+    svc_sales = ServiceSaleService(db)
+    sale = svc_sales.get(service_id)
+    if not sale:
+        return HTMLResponse("Hizmet bulunamadı", status_code=404)
+    try:
+        assert_service_mutate(db, user, sale)
+    except HTTPException as exc:
+        return _forbidden(str(exc.detail))
+    next_action = _next_lifecycle_action(sale, [])
+    expected = (next_action or {}).get("actor") or "acc_mnger"
+    try:
+        assert_lifecycle_actor(user, str(expected))
+    except HTTPException as exc:
+        return _forbidden(str(exc.detail))
+    actor = changed_by.strip() or actor_for_user(user)
+    if not is_admin(user):
+        actor = actor_for_user(user)
+    try:
+        kind = action.strip() or "status"
+        if kind == "commercial_confirm":
+            svc_sales.confirm_commercial_technical(service_id, changed_by=actor, actor=user)
+        elif kind == "cancel_release":
+            svc_sales.release_cancel_ips(service_id, changed_by=actor, actor=user)
+        elif kind == "cancel_finalize":
+            svc_sales.finalize_cancel(service_id, changed_by=actor, actor=user)
+        else:
+            from system.auth.rbac import actor_snapshot
+
+            payload = {
+                "status": status.strip(),
+                "changed_by": actor,
+                "status_note": status_note.strip() or None,
+            }
+            payload.update(actor_snapshot(user))
+            svc_sales.update_service(service_id, payload)
+    except ValueError as exc:
+        db.rollback()
+        return RedirectResponse(f"/services/{service_id}?error={quote(str(exc))}", status_code=303)
+    return RedirectResponse(f"/services/{service_id}?saved=1", status_code=303)
+
+
 @router.post("/services/{service_id}/commercial-change")
 async def service_commercial_change(
+    request: Request,
     service_id: int,
     kind: str = Form(...),
     new_speed: str = Form(...),
@@ -2115,12 +2780,20 @@ async def service_commercial_change(
     support_doc: UploadFile | None = File(None),
     db: Session = Depends(get_db),
 ):
+    from system.auth.rbac import assert_service_access, can_view_commercial
     from system.services.document_upload import save_uploaded_document
 
+    user = _page_user(request)
+    if not can_view_commercial(user):
+        return _forbidden("Ticari değişiklik bu rol için kapalı.")
     svc = ServiceSaleService(db)
     sale = svc.get(service_id)
     if not sale:
         return HTMLResponse("Hizmet bulunamadı", status_code=404)
+    try:
+        assert_service_access(db, user, sale)
+    except HTTPException as exc:
+        return _forbidden(str(exc.detail))
     if support_doc is None or not (support_doc.filename or "").strip():
         return RedirectResponse(f"/services/{service_id}?error={quote('Destek dokümanı zorunlu')}", status_code=303)
     when = date.today()
@@ -2145,6 +2818,7 @@ async def service_commercial_change(
             new_speed=new_speed,
             new_price=new_price,
             transition_date=when,
+            actor=user,
         )
     except ValueError as exc:
         db.rollback()
@@ -2154,18 +2828,27 @@ async def service_commercial_change(
 
 @router.post("/services/{service_id}/cancel")
 async def service_cancel(
+    request: Request,
     service_id: int,
     reason: str = Form(...),
     cancel_date: str = Form(""),
     support_doc: UploadFile | None = File(None),
     db: Session = Depends(get_db),
 ):
+    from system.auth.rbac import assert_service_access, can_view_commercial
     from system.services.document_upload import save_uploaded_document
 
+    user = _page_user(request)
+    if not can_view_commercial(user):
+        return _forbidden("İptal işlemi bu rol için kapalı.")
     svc = ServiceSaleService(db)
     sale = svc.get(service_id)
     if not sale:
         return HTMLResponse("Hizmet bulunamadı", status_code=404)
+    try:
+        assert_service_access(db, user, sale)
+    except HTTPException as exc:
+        return _forbidden(str(exc.detail))
     if support_doc is None or not (support_doc.filename or "").strip():
         return RedirectResponse(f"/services/{service_id}?error={quote('İptal belgesi zorunlu')}", status_code=303)
     when = date.today()
@@ -2184,7 +2867,7 @@ async def service_cancel(
             service_sale_id=sale.id,
             location_id=sale.location_id,
         )
-        svc.cancel_service(service_id, reason=reason, cancel_on=when)
+        svc.cancel_service(service_id, reason=reason, cancel_on=when, actor=user)
     except ValueError as exc:
         db.rollback()
         return RedirectResponse(f"/services/{service_id}?error={quote(str(exc))}", status_code=303)
@@ -2201,6 +2884,14 @@ def service_radius_save(
     db: Session = Depends(get_db),
 ):
     from system.services.radius_service import RadiusService
+    from system.auth.rbac import assert_service_mutate
+
+    user = _page_user(request)
+    sale = ServiceSaleService(db).get(service_id)
+    try:
+        assert_service_mutate(db, user, sale)
+    except HTTPException as exc:
+        return _forbidden(str(exc.detail))
 
     try:
         svc = RadiusService(db)
@@ -2232,7 +2923,7 @@ def finance_home(request: Request, db: Session = Depends(get_db)):
 
     names = _customer_name_map(db)
     codes = _customer_code_map(db)
-    sales_rows = _enrich_rows(_all_sales(db), names, codes)
+    sales_rows = _enrich_rows(_all_sales(db, _page_user(request)), names, codes)
 
     try:
         svc = FinanceService(db)
@@ -2320,7 +3011,7 @@ def finance_invoices(request: Request, db: Session = Depends(get_db)):
 
     names = _customer_name_map(db)
     codes = _customer_code_map(db)
-    sales_rows = _enrich_rows(_all_sales(db), names, codes)
+    sales_rows = _enrich_rows(_all_sales(db, _page_user(request)), names, codes)
 
     try:
         invoices = FinanceService(db).list_invoices()
@@ -2458,11 +3149,14 @@ def finance_catalog(request: Request, db: Session = Depends(get_db)):
     except Exception:
         saved_prices = {}
 
+    from system.auth.rbac import can_manage_catalog
+
     return templates.TemplateResponse(
         request,
         "finance/products.html", # <-- Match your actual HTML file name here (e.g., products.html)
         {
             "prices": saved_prices,
+            "catalog_readonly": not can_manage_catalog(_page_user(request)),
             "title": "Ürün ve Fiyat Kataloğu",
             "error": None
         },
@@ -2610,11 +3304,125 @@ def btk_page(
     )
 
 
+@router.get("/admin/users", response_class=HTMLResponse)
+def admin_users(request: Request, db: Session = Depends(get_db)):
+    from system.auth.rbac import require_admin
+    from system.services.master_data_service import MasterDataService
+    from system.services.user_service import UserService
+
+    user = _page_user(request)
+    try:
+        require_admin(user)
+    except HTTPException as exc:
+        return _forbidden(str(exc.detail))
+    users = UserService(db)
+    users.ensure_schema()
+    master = MasterDataService(db)
+    master.ensure_schema()
+    sales = _all_sales(db)
+    all_users = users.list_users()
+    tab = (request.query_params.get("tab") or "all").strip().lower()
+    pending_count = sum(1 for row in all_users if not row.get("is_active"))
+    filtered = all_users
+    if tab == "admin":
+        filtered = [row for row in all_users if row.get("role_code") == "admin" or row.get("role_id") == 1]
+    elif tab == "manager":
+        filtered = [row for row in all_users if row.get("role_code") == "acc_mnger" or row.get("role_id") == 3]
+    elif tab == "partners":
+        filtered = [row for row in all_users if row.get("role_code") == "partner" or row.get("role_id") == 2]
+    elif tab == "teknik":
+        filtered = [row for row in all_users if row.get("role_code") == "teknik_ekip" or row.get("role_id") == 4]
+    elif tab == "pending":
+        filtered = [row for row in all_users if not row.get("is_active")]
+    from data.models.user import UserRole
+    from sqlalchemy import select
+
+    roles = list(db.scalars(select(UserRole).order_by(UserRole.id)).all())
+    return templates.TemplateResponse(
+        request,
+        "admin/users.html",
+        {
+            "title": "Kullanıcılar",
+            "users": filtered,
+            "all_users": all_users,
+            "tab": tab,
+            "pending_count": pending_count,
+            "roles": roles,
+            "partners": master.list_partners(),
+            "account_managers": master.list_account_managers(),
+            "services": sales,
+            "error": request.query_params.get("error"),
+            "saved": request.query_params.get("saved") == "1",
+        },
+    )
+
+
+@router.post("/admin/users")
+async def admin_users_save(request: Request, db: Session = Depends(get_db)):
+    from system.auth.rbac import require_admin
+    from system.services.user_service import UserService
+
+    actor = _page_user(request)
+    try:
+        require_admin(actor)
+    except HTTPException as exc:
+        return _forbidden(str(exc.detail))
+    form = await request.form()
+    record_raw = str(form.get("record_id") or "").strip()
+    record_id = int(record_raw) if record_raw.isdigit() else None
+    partner_raw = str(form.get("partner_id") or "").strip()
+    manager_raw = str(form.get("account_manager_id") or "").strip()
+    role_raw = str(form.get("role_id") or "").strip()
+    service_ids = [int(value) for value in form.getlist("teknik_service_ids") if str(value).isdigit()]
+    role_code = str(form.get("role_code") or "")
+    try:
+        UserService(db).save_user(
+            actor=actor,
+            record_id=record_id,
+            username=str(form.get("username") or ""),
+            full_name=str(form.get("full_name") or ""),
+            email=str(form.get("email") or ""),
+            role_code=role_code,
+            role_id=int(role_raw) if role_raw.isdigit() else None,
+            partner_id=int(partner_raw) if partner_raw.isdigit() else None,
+            account_manager_id=int(manager_raw) if manager_raw.isdigit() else None,
+            password=str(form.get("password") or ""),
+            is_active="is_active" in form,
+            teknik_service_ids=service_ids if role_code == "teknik_ekip" or role_raw == "4" else None,
+        )
+    except ValueError as exc:
+        return RedirectResponse(f"/admin/users?error={quote(str(exc))}", status_code=303)
+    return RedirectResponse("/admin/users?saved=1", status_code=303)
+
+
+@router.post("/admin/users/{user_id}/password")
+async def admin_users_password(user_id: int, request: Request, db: Session = Depends(get_db)):
+    from system.auth.rbac import require_admin
+    from system.services.user_service import UserService
+
+    actor = _page_user(request)
+    try:
+        require_admin(actor)
+    except HTTPException as exc:
+        return _forbidden(str(exc.detail))
+    form = await request.form()
+    try:
+        UserService(db).reset_password(actor=actor, user_id=user_id, password=str(form.get("password") or ""))
+    except ValueError as exc:
+        return RedirectResponse(f"/admin/users?error={quote(str(exc))}", status_code=303)
+    return RedirectResponse("/admin/users?saved=1", status_code=303)
+
+
 @router.get("/admin/masters", response_class=HTMLResponse)
 def admin_masters(request: Request, db: Session = Depends(get_db)):
     from data.repositories.pop_repo import PopRepository
+    from system.auth.rbac import require_admin
     from system.services.master_data_service import MasterDataService
 
+    try:
+        require_admin(_page_user(request))
+    except HTTPException as exc:
+        return _forbidden(str(exc.detail))
     master = MasterDataService(db)
     master.ensure_schema()
     return templates.TemplateResponse(
@@ -2726,7 +3534,7 @@ def contracts_page(
     from visuals.helpers import money
 
     names = _customer_name_map(db)
-    rows = _enrich_rows(_all_sales(db), names)
+    rows = _enrich_rows(_all_sales(db, _page_user(request)), names)
     today = date.today()
     prepared = []
     for row in rows:

@@ -62,6 +62,8 @@ class Customer(Base):
     pop_id: Mapped[Optional[int]] = mapped_column(Integer, nullable=True)
     radius_username: Mapped[Optional[str]] = mapped_column(String(100), nullable=True)
     durum: Mapped[Optional[str]] = mapped_column(String(50), nullable=True, default="aktif")
+    partner_id: Mapped[Optional[int]] = mapped_column(Integer, nullable=True)
+    account_manager_id: Mapped[Optional[int]] = mapped_column(Integer, nullable=True)
     hotspot_aktif: Mapped[Optional[int]] = mapped_column(Integer, nullable=True)
     interfiber_aktif: Mapped[Optional[int]] = mapped_column(Integer, nullable=True)
 

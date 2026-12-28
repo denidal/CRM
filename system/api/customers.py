@@ -2,7 +2,7 @@ from __future__ import annotations
 
 from typing import Any
 
-from fastapi import APIRouter, Depends, HTTPException
+from fastapi import APIRouter, Depends, HTTPException, Request
 from pydantic import BaseModel, Field
 from sqlalchemy.orm import Session
 
@@ -116,13 +116,22 @@ def _customer_dict(c) -> dict[str, Any]:
 
 
 @router.get("/customers")
-def list_customers(q: str | None = None, db: Session = Depends(get_db)):
+def list_customers(request: Request, q: str | None = None, db: Session = Depends(get_db)):
+    from system.auth.rbac import session_user, visible_customer_ids
+
+    user = session_user(request)
     rows = CustomerService(db).list_customers(q=q)
+    allowed = visible_customer_ids(db, user)
+    if allowed is not None:
+        rows = [c for c in rows if c.id in allowed]
     return {"success": True, "data": [_customer_dict(c) for c in rows]}
 
 
 @router.get("/customers/{customer_id}")
-def get_customer(customer_id: int, db: Session = Depends(get_db)):
+def get_customer(customer_id: int, request: Request, db: Session = Depends(get_db)):
+    from system.auth.rbac import assert_customer_access, session_user
+
+    assert_customer_access(db, session_user(request), customer_id)
     c = CustomerService(db).get(customer_id)
     if not c:
         raise HTTPException(404, "Müşteri bulunamadı")
@@ -130,16 +139,25 @@ def get_customer(customer_id: int, db: Session = Depends(get_db)):
 
 
 @router.post("/customers")
-def create_customer(body: CustomerBody, db: Session = Depends(get_db)):
+def create_customer(body: CustomerBody, request: Request, db: Session = Depends(get_db)):
+    from system.auth.rbac import apply_created_customer_scope, can_create_customer, session_user
+
+    user = session_user(request)
+    if not can_create_customer(user):
+        raise HTTPException(403, "Müşteri oluşturma bu rol için kapalı.")
     try:
         c = CustomerService(db).create(body.model_dump())
+        apply_created_customer_scope(db, user, c)
         return {"success": True, "customer": _customer_dict(c)}
     except ValueError as exc:
         raise HTTPException(400, str(exc)) from exc
 
 
 @router.put("/customers/{customer_id}")
-def update_customer(customer_id: int, body: CustomerBody, db: Session = Depends(get_db)):
+def update_customer(customer_id: int, body: CustomerBody, request: Request, db: Session = Depends(get_db)):
+    from system.auth.rbac import assert_customer_access, session_user
+
+    assert_customer_access(db, session_user(request), customer_id)
     try:
         c = CustomerService(db).update(customer_id, body.model_dump())
         return {"success": True, "customer": _customer_dict(c)}

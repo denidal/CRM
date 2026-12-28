@@ -1,37 +1,41 @@
-{% extends "base.html" %}
-{% block content %}
-<section class="panel login-box">
-  <div class="brand" style="margin-bottom:1rem">
-    <div class="logo-mark">M</div>
-    <div>
-      <div class="brand-title">Müşteri Takip Sistemi</div>
-      <span class="brand-sub">Yönetici girişi</span>
-    </div>
-  </div>
-  {% if error %}<div class="error">{{ error }}</div>{% endif %}
-  <form onsubmit="event.preventDefault(); login();">
-    <div class="field"><label>Kullanıcı adı</label><input id="username" required /></div>
-    <div class="field"><label>Şifre</label><input id="password" type="password" required /></div>
-    <button type="submit">Giriş yap</button>
-  </form>
-</section>
-<script>
-async function login() {
-  const username = document.getElementById('username').value;
-  const password = document.getElementById('password').value;
-  const res = await fetch('/api/auth/login', {
-    method: 'POST',
-    headers: {'Content-Type': 'application/json'},
-    body: JSON.stringify({username, password})
-  });
-  const data = await res.json();
-  if (data.success && data.token) {
-    localStorage.setItem('auth_token', data.token);
-    window.location.href = '/';
-  } else {
-    alert(data.detail || 'Giriş başarısız (DB kullanıcı yoksa UI yine gezinilebilir)');
-    window.location.href = '/';
-  }
-}
-</script>
-{% endblock %}
+<!doctype html>
+<html lang="tr">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <title>{{ title or "Giriş" }}</title>
+    <link rel="stylesheet" href="/static/css/app.css" />
+  </head>
+  <body class="auth-body">
+    <main class="auth-shell">
+      <section class="auth-card">
+        <div class="auth-badge">IF</div>
+        <h1>Personel girişi</h1>
+        <p class="auth-sub">Müşteri takip sistemi</p>
+        {% if error %}<div class="auth-alert" role="alert">{{ error }}</div>{% endif %}
+        {% if notice %}<div class="auth-notice">{{ notice }}</div>{% endif %}
+        <form method="post" action="/login">
+          <input type="hidden" name="next" value="{{ next_url or '/' }}" />
+          <label for="email">E-posta</label>
+          <input id="email" name="email" type="email" required autocomplete="username" />
+          <label for="password">Şifre</label>
+          <div class="auth-password">
+            <input id="password" name="password" type="password" required autocomplete="current-password" />
+            <button type="button" class="auth-toggle" id="toggle-password" aria-label="Şifreyi göster">Göster</button>
+          </div>
+          <button class="auth-submit" type="submit">Giriş yap</button>
+        </form>
+        <a class="auth-link" href="/register">Hesap oluştur</a>
+      </section>
+    </main>
+    <script>
+      const toggle = document.getElementById("toggle-password");
+      const field = document.getElementById("password");
+      toggle.addEventListener("click", () => {
+        const hidden = field.type === "password";
+        field.type = hidden ? "text" : "password";
+        toggle.textContent = hidden ? "Gizle" : "Göster";
+      });
+    </script>
+  </body>
+</html>

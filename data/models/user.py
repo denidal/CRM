@@ -32,6 +32,8 @@ class User(Base):
         Integer, ForeignKey("user_roles.id"), nullable=True
     )
     musteri_id: Mapped[Optional[int]] = mapped_column(Integer, nullable=True)
+    partner_id: Mapped[Optional[int]] = mapped_column(Integer, nullable=True)
+    account_manager_id: Mapped[Optional[int]] = mapped_column(Integer, nullable=True)
     is_active: Mapped[bool] = mapped_column(Boolean, default=True, nullable=False)
     last_login: Mapped[Optional[datetime]] = mapped_column(DateTime, nullable=True)
     created_at: Mapped[Optional[datetime]] = mapped_column(

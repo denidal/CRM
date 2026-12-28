@@ -7,13 +7,15 @@ from typing import Any
 from sqlalchemy import text
 from sqlalchemy.orm import Session
 
-from data.config.db import get_radius_engine
+from data.config.db import get_radius_engine, radius_enabled
 from data.models.radius import RadiusUserView
 from data.models.service_sale import ServiceSale
 
 
 class RadiusRepository:
     def search(self, q: str = "", limit: int = 100, unassigned_only: bool = False) -> list[RadiusUserView]:
+        if not radius_enabled():
+            return []
         sql = (
             "SELECT username, staticipcm, staticipcpe, email, company, hat_no, srvid "
             "FROM rm_users"
@@ -37,6 +39,8 @@ class RadiusRepository:
         return users
 
     def get(self, username: str) -> RadiusUserView | None:
+        if not radius_enabled():
+            return None
         with get_radius_engine().connect() as conn:
             row = conn.execute(
                 text(

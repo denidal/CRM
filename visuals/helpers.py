@@ -119,6 +119,23 @@ def is_ready_status(durum: str | None) -> bool:
 from typing import Any
 
 
+def _location_attr(sale: Any, rel_name: str, attr: str) -> Any:
+    location = getattr(sale, rel_name, None)
+    if location is not None:
+        value = getattr(location, attr, None)
+        if value is not None:
+            return value
+    if rel_name == "location" and attr == "lokasyon_adi":
+        return getattr(sale, "lokasyon_adi", None)
+    if rel_name == "location" and attr == "lokasyon_kodu":
+        return getattr(sale, "lokasyon_kodu", None)
+    if rel_name == "b_location" and attr == "lokasyon_adi":
+        return getattr(sale, "b_lokasyon_adi", None)
+    if rel_name == "b_location" and attr == "lokasyon_kodu":
+        return getattr(sale, "b_lokasyon_kodu", None)
+    return None
+
+
 def sale_dict(s: Any) -> dict[str, Any]:
     """Serialize a ServiceSale ORM instance (or mapping) for template rendering."""
     if isinstance(s, dict):
@@ -139,6 +156,7 @@ def sale_dict(s: Any) -> dict[str, Any]:
         "location_id": getattr(s, "location_id", None),
         "b_location_id": getattr(s, "b_location_id", None),
         "product_id": getattr(s, "product_id", None),
+        "product_name": getattr(s, "product_name", None),
         "service_type": getattr(s, "service_type", None),
         "status": getattr(s, "status", None),
         "durum": getattr(s, "status", None),
@@ -168,6 +186,7 @@ def sale_dict(s: Any) -> dict[str, Any]:
         "handover_kabul_tarihi": getattr(s, "handover_kabul_tarihi", None),
         "faturalama_tarihi": getattr(s, "faturalama_tarihi", None),
         "commercial_change_type": getattr(s, "commercial_change_type", None),
+        "commercial_stage": getattr(s, "commercial_stage", None),
         "commercial_change_date": getattr(s, "commercial_change_date", None),
         "previous_fiyat": getattr(s, "previous_fiyat", None),
         "previous_hiz": getattr(s, "previous_hiz", None),
@@ -182,10 +201,10 @@ def sale_dict(s: Any) -> dict[str, Any]:
         "pop_id": getattr(s, "pop_id", None),
         "pop_kodu": getattr(s, "pop_kodu", None),
         "pop_adi": getattr(s, "pop_adi", None),
-        "lokasyon_kodu": getattr(s, "lokasyon_kodu", None),
-        "lokasyon_adi": getattr(s, "lokasyon_adi", None),
-        "b_lokasyon_kodu": getattr(s, "b_lokasyon_kodu", None),
-        "b_lokasyon_adi": getattr(s, "b_lokasyon_adi", None),
+        "lokasyon_kodu": _location_attr(s, "location", "lokasyon_kodu"),
+        "lokasyon_adi": _location_attr(s, "location", "lokasyon_adi"),
+        "b_lokasyon_kodu": _location_attr(s, "b_location", "lokasyon_kodu"),
+        "b_lokasyon_adi": _location_attr(s, "b_location", "lokasyon_adi"),
         "switch_name": getattr(s, "switch_name", None),
         "vlan_id": getattr(s, "vlan_id", None),
         "port_id": getattr(s, "port_id", None),
@@ -196,6 +215,7 @@ def sale_dict(s: Any) -> dict[str, Any]:
         "p2p_circuit_type": getattr(s, "p2p_circuit_type", None),
         "radius_username": getattr(s, "radius_username", None),
         "hat_no": getattr(s, "hat_no", None),
+        "teknik_user_id": getattr(s, "teknik_user_id", None),
         "notes": getattr(s, "notes", None),
         "created_at": getattr(s, "created_at", None),
         "updated_at": getattr(s, "updated_at", None),

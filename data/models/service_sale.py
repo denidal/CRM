@@ -30,7 +30,7 @@ SERVICE_STATUSES: list[tuple[str, str]] = [
     ("teklif", "Teklif"),
     ("kurulum", "Kurulum"),
     ("handover", "Handover"),
-    ("satis_onay", "Satış Onay"),
+    ("satis_onay", "Satış Onayı"),
     ("faturalama", "Faturalama"),
     ("iptal", "İptal"),
 ]
@@ -81,6 +81,12 @@ class ServiceStatusLog(Base):
     old_status: Mapped[Optional[str]] = mapped_column(String(50), nullable=True)
     new_status: Mapped[str] = mapped_column(String(50), nullable=False)
     changed_by: Mapped[Optional[str]] = mapped_column(String(100), nullable=True)
+    actor_user_id: Mapped[Optional[int]] = mapped_column(Integer, nullable=True)
+    actor_name: Mapped[Optional[str]] = mapped_column(String(160), nullable=True)
+    actor_role: Mapped[Optional[str]] = mapped_column(String(50), nullable=True)
+    target_user_id: Mapped[Optional[int]] = mapped_column(Integer, nullable=True)
+    target_user_name: Mapped[Optional[str]] = mapped_column(String(160), nullable=True)
+    action_kind: Mapped[Optional[str]] = mapped_column(String(40), nullable=True)
     note: Mapped[Optional[str]] = mapped_column(Text, nullable=True)
     changed_at: Mapped[datetime] = mapped_column(
         DateTime, server_default=func.now(), nullable=False, index=True
@@ -159,6 +165,7 @@ class ServiceSale(Base):
     handover_kabul_tarihi: Mapped[Optional[date]] = mapped_column(Date, nullable=True)
     faturalama_tarihi: Mapped[Optional[date]] = mapped_column(Date, nullable=True)
     commercial_change_type: Mapped[Optional[str]] = mapped_column(String(20), nullable=True)
+    commercial_stage: Mapped[Optional[str]] = mapped_column(String(30), nullable=True)
     commercial_change_date: Mapped[Optional[date]] = mapped_column(Date, nullable=True)
     previous_fiyat: Mapped[Optional[Decimal]] = mapped_column(Numeric(15, 2), nullable=True)
     previous_hiz: Mapped[Optional[str]] = mapped_column(String(50), nullable=True)
@@ -206,6 +213,9 @@ class ServiceSale(Base):
     # Account Manager & Provider / Equipment
     acc_mnger: Mapped[Optional[str]] = mapped_column(String(120), nullable=True)
     sales_channel: Mapped[Optional[str]] = mapped_column(String(120), nullable=True)
+    partner_id: Mapped[Optional[int]] = mapped_column(Integer, nullable=True)
+    account_manager_id: Mapped[Optional[int]] = mapped_column(Integer, nullable=True)
+    teknik_user_id: Mapped[Optional[int]] = mapped_column(Integer, nullable=True)
     provider_code: Mapped[Optional[str]] = mapped_column(String(100), nullable=True)
     equipment_ownership: Mapped[Optional[str]] = mapped_column(String(100), nullable=True)
     pop: Mapped[Optional[Pop]] = relationship("Pop", back_populates="service_sales")

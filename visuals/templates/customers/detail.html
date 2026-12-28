@@ -7,6 +7,8 @@ or doc_type_labels %} {% set all_customer_docs = customer_documents if customer_
 customer_documents else (documents if documents is defined else []) %} {% set svc_docs_map =
 service_documents_by_service if service_documents_by_service is defined and service_documents_by_service else {} %} {%
 set customer_services_list = services if services is defined and services else [] %}
+{% set page_user = request.state.user if request.state.user is defined else none %}
+{% set show_commercial_actions = not (page_user and page_user.role_code == 'teknik_ekip' and page_user.role_id != 1) %}
 
 <div class="page-head">
   <div>
@@ -124,8 +126,8 @@ set customer_services_list = services if services is defined and services else [
         </tr>
       </thead>
       <tbody>
-        {% for s in node.services %} {% set s_name = s.servis_gosterim_adi or s.paket_adi or s.product_name or
-        s.hizmet_turu or ('Servis #' ~ s.id) %} {% set s_docs = s.matched_contracts if s.matched_contracts is defined
+        {% for s in node.services %} {% set s_name = s.product_name or s.servis_gosterim_adi or s.paket_adi or
+        s.internet_hiz or s.l1_servis_adi or s.hizmet_turu or ('Servis #' ~ s.id) %} {% set s_docs = s.matched_contracts if s.matched_contracts is defined
         and s.matched_contracts else (s.documents if s.documents is defined and s.documents else (svc_docs_map.get(s.id,
         []) if s.id is not none else [])) %}
         <tr>
@@ -153,7 +155,12 @@ set customer_services_list = services if services is defined and services else [
               {% endif %}
             </span>
           </td>
-          <td><span class="badge blue">{{ s.durum or s.status or '—' }}</span></td>
+          <td>
+            <span class="badge blue">{{ s.durum or s.status or '—' }}</span>
+            {% if (s.durum or s.status) == 'handover' and s.teknik_user_id is none %}
+            <span class="badge warn">Handover kuyruğu</span>
+            {% endif %}
+          </td>
           <td>
             <button
               type="button"
@@ -164,9 +171,16 @@ set customer_services_list = services if services is defined and services else [
           </td>
           <td style="text-align: right">
             <a class="btn ghost sm" href="/services/{{ s.id }}">Detayları Gör</a>
+            {% if page_user and (page_user.role_code == 'teknik_ekip' or page_user.role_id == 4) and page_user.role_id != 1 and (s.durum or s.status) == 'handover' and s.teknik_user_id is none %}
+            <form method="post" action="/services/{{ s.id }}/claim" style="display: inline">
+              <button class="btn green sm" type="submit">Üzerime Al</button>
+            </form>
+            {% endif %}
+            {% if show_commercial_actions %}
             <a class="btn ghost sm" href="/services/{{ s.id }}#commercial-actions">Upgrade</a>
             <a class="btn ghost sm" href="/services/{{ s.id }}#commercial-actions">Downgrade</a>
             <a class="btn ghost sm" href="/services/{{ s.id }}#commercial-actions">İptal</a>
+            {% endif %}
           </td>
         </tr>
         {% endfor %}
@@ -187,8 +201,8 @@ set customer_services_list = services if services is defined and services else [
       </tr>
     </thead>
     <tbody>
-      {% for s in customer_services_list %} {% set s_name = s.paket_adi or s.product_name or s.hizmet_turu or ('Servis
-      #' ~ s.id) %} {% set s_docs = s.matched_contracts if s.matched_contracts is defined and s.matched_contracts else
+      {% for s in customer_services_list %} {% set s_name = s.product_name or s.paket_adi or s.servis_gosterim_adi or
+      s.internet_hiz or s.l1_servis_adi or s.hizmet_turu or ('Servis #' ~ s.id) %} {% set s_docs = s.matched_contracts if s.matched_contracts is defined and s.matched_contracts else
       (s.documents if s.documents is defined and s.documents else (svc_docs_map.get(s.id, []) if s.id is not none else
       [])) %}
       <tr>
@@ -216,7 +230,12 @@ set customer_services_list = services if services is defined and services else [
             {% endif %}
           </span>
         </td>
-        <td><span class="badge blue">{{ s.durum or s.status or '—' }}</span></td>
+        <td>
+          <span class="badge blue">{{ s.durum or s.status or '—' }}</span>
+          {% if (s.durum or s.status) == 'handover' and s.teknik_user_id is none %}
+          <span class="badge warn">Handover kuyruğu</span>
+          {% endif %}
+        </td>
         <td>
           <button
             type="button"
@@ -227,9 +246,16 @@ set customer_services_list = services if services is defined and services else [
         </td>
         <td style="text-align: right">
           <a class="btn ghost sm" href="/services/{{ s.id }}">Detayları Gör</a>
+          {% if page_user and (page_user.role_code == 'teknik_ekip' or page_user.role_id == 4) and page_user.role_id != 1 and (s.durum or s.status) == 'handover' and s.teknik_user_id is none %}
+          <form method="post" action="/services/{{ s.id }}/claim" style="display: inline">
+            <button class="btn green sm" type="submit">Üzerime Al</button>
+          </form>
+          {% endif %}
+          {% if show_commercial_actions %}
           <a class="btn ghost sm" href="/services/{{ s.id }}#commercial-actions">Upgrade</a>
           <a class="btn ghost sm" href="/services/{{ s.id }}#commercial-actions">Downgrade</a>
           <a class="btn ghost sm" href="/services/{{ s.id }}#commercial-actions">İptal</a>
+          {% endif %}
         </td>
       </tr>
       {% endfor %}
@@ -257,7 +283,7 @@ doc_ns.contract_items + [{ "id": did, "url": doc_url, "doc_type": dtype, "group_
 group_label, "filename": fname, "scope_label": "Müşteri Geneli", "badge_class": "blue", "service_id": None,
 "service_label": None, "location_label": loc_label }] %} {% else %} {% set doc_ns.company_docs = doc_ns.company_docs +
 [d] %} {% endif %} {% endfor %} {% for s in customer_services_list %} {% set sid = s.id if s.id is defined else
-s.get('id') %} {% set sname = s.servis_gosterim_adi or s.paket_adi or s.product_name or s.hizmet_turu or ('Servis #' ~
+s.get('id') %} {% set sname = s.product_name or s.servis_gosterim_adi or s.paket_adi or s.internet_hiz or s.l1_servis_adi or s.hizmet_turu or ('Servis #' ~
 (sid or '')) %} {% set sloc = s.lokasyon_adi or s.location_id %} {% set s_docs = s.matched_contracts if
 s.matched_contracts is defined and s.matched_contracts else (s.documents if s.documents is defined and s.documents else
 (svc_docs_map.get(sid, []) if sid is not none else [])) %} {% set per_srv_list = [] %} {% for sd in s_docs %} {% set

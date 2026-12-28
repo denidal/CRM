@@ -1,4 +1,7 @@
 {% extends "base.html" %} {% block content %}
+{% set page_user = request.state.user if request.state.user is defined else none %}
+{% set can_create_customer = page_user and ((page_user.role_code == 'admin') or (page_user.role_id == 1) or (page_user.role_code == 'partner' and page_user.partner_id is not none)) %}
+{% set show_commercial_actions = not (page_user and page_user.role_code == 'teknik_ekip' and page_user.role_id != 1) %}
 <div class="page-head">
   <div>
     <h1>Müşteri &amp; Servisler</h1>
@@ -7,7 +10,9 @@
   <div class="toolbar" style="margin: 0">
     <a class="btn green" href="/customers/export">Müşteriler Excel (.xlsx)</a>
     <a class="btn" href="/servisler/export">Servisler Excel (.xlsx)</a>
+    {% if can_create_customer %}
     <a class="btn" href="/customers/new">+ Yeni Müşteri</a>
+    {% endif %}
   </div>
 </div>
 
@@ -15,6 +20,43 @@
   <input type="search" name="q" value="{{ q }}" placeholder="Müşteri adı veya kodu ile ara..." />
   <button class="btn ghost" type="submit">Ara</button>
 </form>
+
+{% if handover_queue is defined and handover_queue %}
+<section class="panel">
+  <div class="panel-head">
+    <h2>Handover kuyruğu</h2>
+    <span class="badge warn">{{ handover_queue | length }}</span>
+  </div>
+  <table class="table">
+    <thead>
+      <tr>
+        <th>Müşteri</th>
+        <th>Servis</th>
+        <th>Lokasyon</th>
+        <th style="text-align: right">İşlem</th>
+      </tr>
+    </thead>
+    <tbody>
+      {% for item in handover_queue %}
+      <tr>
+        <td>{{ item.customer_name or '—' }}</td>
+        <td>
+          {{ item.product_name if item.product_name is not none else ('Servis #' ~ item.id) }}
+          <span class="badge warn">Atanmamış</span>
+        </td>
+        <td>{{ item.lokasyon_adi if item.lokasyon_adi is not none else '—' }}</td>
+        <td style="text-align: right">
+          <a class="btn ghost sm" href="/services/{{ item.id }}">Detayları Gör</a>
+          <form method="post" action="/services/{{ item.id }}/claim" style="display: inline">
+            <button class="btn green sm" type="submit">Üzerime Al</button>
+          </form>
+        </td>
+      </tr>
+      {% endfor %}
+    </tbody>
+  </table>
+</section>
+{% endif %}
 
 <section class="panel" style="padding: 0; overflow: hidden">
   <div class="tree-list">
@@ -106,7 +148,7 @@
               <div class="tree-left">
                 <span class="service-dot">•</span>
                 <span class="tree-title"
-                  >{{ srv.servis_gosterim_adi or srv.paket_adi or srv.product_name or srv.internet_hiz or ('Servis #' ~
+                  >{{ srv.product_name or srv.servis_gosterim_adi or srv.paket_adi or srv.internet_hiz or srv.l1_servis_adi or ('Servis #' ~
                   srv.id) }}</span
                 >
                 {% if srv.has_related_r %}
@@ -115,6 +157,9 @@
                 <span class="badge muted">{{ srv.service_type }}</span>
                 {% endif %} {% if srv.durum or srv.status %}
                 <span class="badge blue">{{ srv.durum or srv.status }}</span>
+                {% endif %}
+                {% if (srv.durum or srv.status) == 'handover' and srv.teknik_user_id is none %}
+                <span class="badge warn">Handover kuyruğu</span>
                 {% endif %}
               </div>
               <div class="actions tree-actions">
@@ -126,9 +171,16 @@
                   Sözleşme
                 </a>
                 <a class="btn ghost sm" href="/services/{{ srv.id }}">Detayları Gör</a>
+                {% if page_user and (page_user.role_code == 'teknik_ekip' or page_user.role_id == 4) and page_user.role_id != 1 and (srv.durum or srv.status) == 'handover' and srv.teknik_user_id is none %}
+                <form method="post" action="/services/{{ srv.id }}/claim" style="display: inline">
+                  <button class="btn green sm" type="submit">Üzerime Al</button>
+                </form>
+                {% endif %}
+                {% if show_commercial_actions %}
                 <a class="btn ghost sm" href="/services/{{ srv.id }}#commercial-actions">Upgrade</a>
                 <a class="btn ghost sm" href="/services/{{ srv.id }}#commercial-actions">Downgrade</a>
                 <a class="btn ghost sm" href="/services/{{ srv.id }}#commercial-actions">İptal</a>
+                {% endif %}
               </div>
             </div>
             {% endfor %} {% else %}
@@ -152,7 +204,7 @@
               <div class="tree-left">
                 <span class="service-dot">•</span>
                 <span class="tree-title"
-                  >{{ srv.servis_gosterim_adi or srv.paket_adi or srv.product_name or srv.internet_hiz or ('Servis #' ~
+                  >{{ srv.product_name or srv.servis_gosterim_adi or srv.paket_adi or srv.internet_hiz or srv.l1_servis_adi or ('Servis #' ~
                   srv.id) }}</span
                 >
                 {% if srv.has_related_r %}
@@ -161,6 +213,9 @@
                 <span class="badge muted">{{ srv.service_type }}</span>
                 {% endif %} {% if srv.durum or srv.status %}
                 <span class="badge blue">{{ srv.durum or srv.status }}</span>
+                {% endif %}
+                {% if (srv.durum or srv.status) == 'handover' and srv.teknik_user_id is none %}
+                <span class="badge warn">Handover kuyruğu</span>
                 {% endif %}
               </div>
               <div class="actions tree-actions">
@@ -172,9 +227,16 @@
                   Sözleşme
                 </a>
                 <a class="btn ghost sm" href="/services/{{ srv.id }}">Detayları Gör</a>
+                {% if page_user and (page_user.role_code == 'teknik_ekip' or page_user.role_id == 4) and page_user.role_id != 1 and (srv.durum or srv.status) == 'handover' and srv.teknik_user_id is none %}
+                <form method="post" action="/services/{{ srv.id }}/claim" style="display: inline">
+                  <button class="btn green sm" type="submit">Üzerime Al</button>
+                </form>
+                {% endif %}
+                {% if show_commercial_actions %}
                 <a class="btn ghost sm" href="/services/{{ srv.id }}#commercial-actions">Upgrade</a>
                 <a class="btn ghost sm" href="/services/{{ srv.id }}#commercial-actions">Downgrade</a>
                 <a class="btn ghost sm" href="/services/{{ srv.id }}#commercial-actions">İptal</a>
+                {% endif %}
               </div>
             </div>
             {% endfor %}
@@ -187,7 +249,7 @@
           <div class="tree-left">
             <span class="service-dot">•</span>
             <span class="tree-title"
-              >{{ srv.servis_gosterim_adi or srv.paket_adi or srv.product_name or srv.internet_hiz or ('Servis #' ~
+              >{{ srv.product_name or srv.servis_gosterim_adi or srv.paket_adi or srv.internet_hiz or srv.l1_servis_adi or ('Servis #' ~
               srv.id) }}</span
             >
             {% if srv.has_related_r %}
@@ -196,6 +258,9 @@
             <span class="badge muted">{{ srv.service_type }}</span>
             {% endif %} {% if srv.durum or srv.status %}
             <span class="badge blue">{{ srv.durum or srv.status }}</span>
+            {% endif %}
+            {% if (srv.durum or srv.status) == 'handover' and srv.teknik_user_id is none %}
+            <span class="badge warn">Handover kuyruğu</span>
             {% endif %}
           </div>
           <div class="actions tree-actions">
@@ -207,9 +272,16 @@
               Sözleşme
             </a>
             <a class="btn ghost sm" href="/services/{{ srv.id }}">Detayları Gör</a>
+            {% if page_user and (page_user.role_code == 'teknik_ekip' or page_user.role_id == 4) and page_user.role_id != 1 and (srv.durum or srv.status) == 'handover' and srv.teknik_user_id is none %}
+            <form method="post" action="/services/{{ srv.id }}/claim" style="display: inline">
+              <button class="btn green sm" type="submit">Üzerime Al</button>
+            </form>
+            {% endif %}
+            {% if show_commercial_actions %}
             <a class="btn ghost sm" href="/services/{{ srv.id }}#commercial-actions">Upgrade</a>
             <a class="btn ghost sm" href="/services/{{ srv.id }}#commercial-actions">Downgrade</a>
             <a class="btn ghost sm" href="/services/{{ srv.id }}#commercial-actions">İptal</a>
+            {% endif %}
           </div>
         </div>
         {% endfor %} {% else %}
@@ -383,6 +455,14 @@
 </div>
 
 <script>
+  function openNode(panelId, btnEl) {
+    const panel = document.getElementById(panelId);
+    if (!panel || !btnEl) return;
+    panel.style.display = "block";
+    btnEl.textContent = "−";
+    btnEl.setAttribute("aria-expanded", "true");
+  }
+
   function toggleNode(panelId, btnEl) {
     const panel = document.getElementById(panelId);
     if (!panel) return;
@@ -450,5 +530,18 @@
       btn.textContent = "Kaydet";
     }
   }
+
+  (function () {
+    const focusId = {{ focus_customer_id if focus_customer_id is defined and focus_customer_id is not none else 'null' }};
+    if (!focusId) return;
+    const group = document.getElementById("customer-group-" + focusId);
+    if (!group) return;
+    const customerBtn = group.querySelector(".customer-row .tree-toggle");
+    openNode("cust-panel-" + focusId, customerBtn);
+    group.querySelectorAll(".tree-location-group .tree-toggle").forEach((btn) => {
+      openNode(btn.getAttribute("aria-controls"), btn);
+    });
+    group.scrollIntoView({ block: "start" });
+  })();
 </script>
 {% endblock %}

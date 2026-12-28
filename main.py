@@ -31,6 +31,7 @@ from fastapi.staticfiles import StaticFiles
 # Register ORM metadata
 import data.models  # noqa: F401
 from system.api import build_api_router
+from system.auth.middleware import AuthMiddleware
 from visuals.routes.pages import router as pages_router
 
 
@@ -50,9 +51,11 @@ async def lifespan(app: FastAPI):
         try:
             from data.config.db import SessionLocal
             from system.services.master_data_service import MasterDataService
+            from system.services.user_service import UserService
 
             with SessionLocal() as session:
                 MasterDataService(session).ensure_schema()
+                UserService(session).ensure_schema()
             print("[startup] master tablolar hazır")
         except Exception as exc:  # noqa: BLE001
             print(f"[startup] master şema uyarı: {exc}")
@@ -86,6 +89,7 @@ def create_app() -> FastAPI:
         allow_methods=["*"],
         allow_headers=["*"],
     )
+    app.add_middleware(AuthMiddleware)
 
     # Static assets (CSS/JS)
     static_dir = BASE_DIR / "visuals" / "static"

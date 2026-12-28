@@ -8,30 +8,41 @@
   </head>
   <body>
     {% set path = request.url.path %}
+    {% set current_user = request.state.user if request.state.user is defined else none %}
+    {% set current_role = current_user.role_code if current_user else '' %}
     <header class="topbar">
       <div class="topbar-inner">
         <a class="brand" href="/">
           <span class="brand-title">CRM</span>
         </a>
+        {% if current_user %}
         <nav class="nav">
           <a
             class="nav-link {% if path.startswith('/customers') or path.startswith('/servisler') or path.startswith('/contracts') %}active{% endif %}"
             href="/customers"
             >Müşteri &amp; Servisler</a
           >
+          {% if current_role in ['admin', 'partner', 'acc_mnger'] %}
           <a class="nav-link {% if path.startswith('/catalog') %}active{% endif %}" href="/catalog"
             >Ürün &amp; Fiyat Kataloğu</a
           >
+          {% endif %}
+          {% if current_role == 'admin' %}
           <a class="nav-link {% if path.startswith('/btk') or path.startswith('/iss') %}active{% endif %}" href="/btk"
             >BTK</a
           >
-          <a class="nav-link {% if path.startswith('/admin/masters') %}active{% endif %}" href="/admin/masters"
+          <a class="nav-link {% if path.startswith('/admin') %}active{% endif %}" href="/admin/masters"
             >Yönetim</a
           >
+          {% endif %}
         </nav>
+        {% endif %}
         <div class="topbar-right">
           <div class="live-clock" id="live-clock"><span>—</span></div>
-          <a class="logout" href="/login">Çıkış</a>
+          {% if current_user %}
+          <span class="muted">{{ current_user.username }}</span>
+          <a class="logout" href="/logout">Çıkış</a>
+          {% endif %}
         </div>
       </div>
     </header>

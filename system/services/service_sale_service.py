@@ -21,6 +21,7 @@ from system.domain.service_hierarchy import (
     assert_if_customer_code,
     assert_service_under_customer,
     format_service_display_name,
+    get_l1_rule,
     next_if_location_code,
     normalize_service_type,
 )
@@ -138,6 +139,12 @@ class ServiceSaleService:
             ServiceLocation.__table__.create(bind=self.db.get_bind(), checkfirst=True)
             ServiceStatusLog.__table__.create(bind=self.db.get_bind(), checkfirst=True)
             statements = [
+                "ALTER TABLE service_status_logs ADD COLUMN IF NOT EXISTS actor_user_id INTEGER",
+                "ALTER TABLE service_status_logs ADD COLUMN IF NOT EXISTS actor_name VARCHAR(160)",
+                "ALTER TABLE service_status_logs ADD COLUMN IF NOT EXISTS actor_role VARCHAR(50)",
+                "ALTER TABLE service_status_logs ADD COLUMN IF NOT EXISTS target_user_id INTEGER",
+                "ALTER TABLE service_status_logs ADD COLUMN IF NOT EXISTS target_user_name VARCHAR(160)",
+                "ALTER TABLE service_status_logs ADD COLUMN IF NOT EXISTS action_kind VARCHAR(40)",
                 "ALTER TABLE service_sales ADD COLUMN IF NOT EXISTS location_id INTEGER REFERENCES service_locations(id) ON DELETE SET NULL",
                 "ALTER TABLE service_sales ADD COLUMN IF NOT EXISTS taahhut_suresi VARCHAR(30) DEFAULT 'taahhutsuz'",
                 "ALTER TABLE service_sales ADD COLUMN IF NOT EXISTS b_location_id INTEGER REFERENCES service_locations(id) ON DELETE SET NULL",
@@ -155,6 +162,7 @@ class ServiceSaleService:
                 "ALTER TABLE service_sales ADD COLUMN IF NOT EXISTS tahmini_kurulum_tarihi DATE",
                 "ALTER TABLE service_sales ADD COLUMN IF NOT EXISTS notes TEXT",
                 "ALTER TABLE service_sales ADD COLUMN IF NOT EXISTS catalog_price_key VARCHAR(100)",
+                "ALTER TABLE service_sales ADD COLUMN IF NOT EXISTS commercial_stage VARCHAR(30)",
             ]
             for sql in statements:
                 self.db.execute(text(sql))
@@ -310,12 +318,24 @@ class ServiceSaleService:
         new_status: str,
         changed_by: str | None = None,
         note: str | None = None,
+        actor_user_id: int | None = None,
+        actor_name: str | None = None,
+        actor_role: str | None = None,
+        target_user_id: int | None = None,
+        target_user_name: str | None = None,
+        action_kind: str | None = None,
     ) -> ServiceStatusLog:
         entry = ServiceStatusLog(
             service_sale_id=service_sale_id,
             old_status=old_status,
             new_status=new_status,
-            changed_by=changed_by or "acc_mnger",
+            changed_by=changed_by or actor_role or "acc_mnger",
+            actor_user_id=actor_user_id,
+            actor_name=actor_name,
+            actor_role=actor_role or changed_by,
+            target_user_id=target_user_id,
+            target_user_name=target_user_name,
+            action_kind=action_kind,
             note=note,
             changed_at=datetime.now(),
         )
@@ -323,6 +343,27 @@ class ServiceSaleService:
         self.db.commit()
         self.db.refresh(entry)
         return entry
+
+    def _actor_fields(self, payload: dict[str, Any] | None = None, actor: dict[str, Any] | None = None) -> dict[str, Any]:
+        source: dict[str, Any] = {}
+        if actor:
+            if actor.get("actor_user_id") is not None or actor.get("actor_name") is not None or actor.get("actor_role") is not None:
+                source.update(actor)
+            else:
+                from system.auth.rbac import actor_snapshot
+
+                source.update(actor_snapshot(actor))
+        if payload:
+            for key in ("actor_user_id", "actor_name", "actor_role", "changed_by", "action_kind"):
+                if payload.get(key) is not None:
+                    source[key] = payload.get(key)
+        return {
+            "changed_by": source.get("changed_by") or source.get("actor_role"),
+            "actor_user_id": source.get("actor_user_id"),
+            "actor_name": source.get("actor_name"),
+            "actor_role": source.get("actor_role") or source.get("changed_by"),
+            "action_kind": source.get("action_kind"),
+        }
 
     def list_for_customer(self, customer_id: int) -> list[ServiceSale]:
         return self.repo.list_by_customer(customer_id)
@@ -335,6 +376,8 @@ class ServiceSaleService:
             "ME RS Internet Hizmeti",
             "ME IF Internet Hizmeti",
             "WIFI Internet Hizmeti",
+            "IP Satınalma",
+            "IP Kiralama Hizmeti",
         }
         raw = (payload.get("ip_source") or "").strip().casefold().replace("ç", "c").replace("ı", "i")
         if raw in {"tedarikçi", "tedarikci"}:
@@ -412,8 +455,12 @@ class ServiceSaleService:
             raise ValueError("Servis için lokasyon seçilmeli veya yeni lokasyon adı girilmelidir.")
 
         l1_name = (payload.get("l1_servis_adi") or "").strip()
-        raw_type = (payload.get("service_type") or l1_name or "").strip().lower()
-        service_type = "p2p" if raw_type == "p2p" else normalize_service_type(raw_type)
+        l1_rule = get_l1_rule(l1_name)
+        if l1_rule:
+            service_type = l1_rule["service_type"]
+        else:
+            raw_type = (payload.get("service_type") or l1_name or "").strip().lower()
+            service_type = "p2p" if raw_type == "p2p" else normalize_service_type(raw_type)
 
         b_loc = self.get_or_create_location(
             customer_id,
@@ -541,13 +588,18 @@ class ServiceSaleService:
             self.db.flush()
 
         initial_note = self._audit_note(sale, payload.get("status_note") or "İlk sipariş girişi")
-        changed_by = payload.get("changed_by") or "acc_mnger"
+        actor = self._actor_fields(payload)
+        changed_by = actor.get("changed_by") or payload.get("changed_by") or "acc_mnger"
         self.log_status_change(
             sale.id,
             old_status=None,
             new_status=chosen_status,
             changed_by=changed_by,
             note=initial_note,
+            actor_user_id=actor.get("actor_user_id"),
+            actor_name=actor.get("actor_name"),
+            actor_role=actor.get("actor_role") or changed_by,
+            action_kind=actor.get("action_kind") or "create",
         )
         if chosen_status is not None:
             self._notify_status_change(
@@ -613,7 +665,11 @@ class ServiceSaleService:
             "notes",
         }
         data = {k: v for k, v in payload.items() if k in allowed}
-        if "service_type" in data and data["service_type"]:
+        l1_for_type = (payload.get("l1_servis_adi") or existing.l1_servis_adi or "").strip()
+        l1_rule = get_l1_rule(l1_for_type)
+        if l1_rule:
+            data["service_type"] = l1_rule["service_type"]
+        elif "service_type" in data and data["service_type"]:
             raw_type = data["service_type"].strip().lower()
             data["service_type"] = "p2p" if raw_type == "p2p" else normalize_service_type(raw_type)
         if "fiyat" in data:
@@ -646,10 +702,19 @@ class ServiceSaleService:
             data["tahmini_kurulum_tarihi"] = est_install_date
 
         if "status" in data and data["status"]:
-            from system.domain.status_flow import assert_forward_transition
+            from system.domain.status_flow import assert_forward_transition, canonical_status
 
             if not payload.get("_cancel_flow"):
+                stage = (existing.commercial_stage or "").strip()
+                if stage in {"pending_teknik", "pending_release", "pending_finalize"}:
+                    raise ValueError("Bekleyen upgrade, downgrade veya iptal adımı tamamlanmadan durum değiştirilemez.")
+                if stage == "pending_faturalama" and canonical_status(str(data["status"])) != "faturalama":
+                    raise ValueError("Bekleyen değişiklik yalnızca faturalamaya geçebilir.")
                 data["status"] = assert_forward_transition(existing.status, str(data["status"]))
+                if canonical_status(existing.status) != data["status"]:
+                    missing = self.transition_blockers(existing, data["status"])
+                    if missing:
+                        raise ValueError("Eksik gereksinim: " + "; ".join(missing))
             data["contract_durum"] = data["status"]
         elif "contract_durum" in data and data["contract_durum"]:
             data["status"] = data["contract_durum"]
@@ -676,8 +741,16 @@ class ServiceSaleService:
             from system.domain.status_flow import canonical_status
 
             self._stamp_status_date(sale)
+            if canonical_status(sale.status) == "handover":
+                self._ensure_handover_network(sale)
             if canonical_status(sale.status) == "faturalama":
+                if not sale.faturalama_tarihi:
+                    sale.faturalama_tarihi = date.today()
+                sale.commercial_stage = None
                 self._finalize_pending_proration(sale)
+                if not sale.billing_proration_note and not sale.commercial_change_type:
+                    sale.billing_proration_note = "Faturalama kaydı oluşturuldu. Bekleyen kıst yok."
+                self.db.commit()
 
         from system.services.master_data_service import MasterDataService
 
@@ -694,13 +767,18 @@ class ServiceSaleService:
 
         if sale.status != old_status:
             status_note = self._audit_note(sale, payload.get("status_note"))
-            changed_by = payload.get("changed_by") or "acc_mnger"
+            actor = self._actor_fields(payload)
+            changed_by = (actor.get("changed_by") or payload.get("changed_by") or "yonetici").strip() or "yonetici"
             self.log_status_change(
                 sale.id,
                 old_status=old_status,
                 new_status=sale.status,
                 changed_by=changed_by,
                 note=status_note,
+                actor_user_id=actor.get("actor_user_id"),
+                actor_name=actor.get("actor_name"),
+                actor_role=actor.get("actor_role") or changed_by,
+                action_kind=actor.get("action_kind") or "transition",
             )
             self._notify_status_change(
                 sale,
@@ -711,8 +789,40 @@ class ServiceSaleService:
             )
         return sale
 
+    def transition_blockers(self, sale: ServiceSale, target_status: str) -> list[str]:
+        from system.domain.status_flow import canonical_status
+        from system.services.document_upload import list_service_documents
+
+        target = canonical_status(target_status)
+        docs = list_service_documents(self.db, sale.id, customer_id=sale.customer_id)
+        types = {(doc.doc_type or "").strip().lower() for doc in docs}
+        missing: list[str] = []
+        if target == "kurulum" and "siparis_formu" not in types:
+            missing.append("Sipariş formu yüklenmelidir")
+        if target == "handover":
+            if "servis_sozlesmesi" not in types:
+                missing.append("Servis sözleşmesi yüklenmelidir")
+            if not sale.kurulum_baslangic_tarihi:
+                missing.append("Kurulum başlangıç tarihi girilmelidir")
+        if target == "satis_onay" and not sale.kurulum_tamamlanma_tarihi:
+            missing.append("Kurulum tamamlanma tarihi girilmelidir")
+        if target == "faturalama" and not sale.handover_kabul_tarihi:
+            missing.append("Handover kabul tarihi girilmelidir")
+        return missing
+
+    def _ensure_handover_network(self, sale: ServiceSale) -> None:
+        from system.services.master_data_service import MasterDataService
+
+        if not (sale.hat_no or "").strip():
+            sale.hat_no = self._internal_circuit_no(sale)
+        source = (sale.ip_source or "").strip().casefold()
+        if source == "if" and not (sale.assigned_ip or "").strip():
+            allocated = MasterDataService(self.db).allocate(sale.id, None)
+            sale.assigned_ip = allocated.address
+        self.db.commit()
+
     def _stamp_status_date(self, sale: ServiceSale) -> None:
-        from system.domain.status_flow import audit_field
+        from system.domain.status_flow import audit_field, canonical_status as canonical_status_safe
 
         meta = audit_field(sale.status)
         if not meta:
@@ -720,7 +830,7 @@ class ServiceSaleService:
         field, _label, _hint = meta
         if not getattr(sale, field, None):
             setattr(sale, field, date.today())
-            self.db.commit()
+        self.db.commit()
 
     def _audit_note(self, sale: ServiceSale, note: object) -> str:
         from system.domain.status_flow import audit_field
@@ -744,10 +854,11 @@ class ServiceSaleService:
             return
         from system.domain.billing_proration import split_month_amount
 
+        split_on = sale.faturalama_tarihi or sale.commercial_change_date
         result = split_month_amount(
             float(sale.previous_fiyat),
             float(sale.fiyat or 0),
-            sale.commercial_change_date,
+            split_on,
         )
         self._store_proration_invoice(sale, result, kind=sale.commercial_change_type)
 
@@ -800,6 +911,7 @@ class ServiceSaleService:
         new_speed: str,
         new_price: str,
         transition_date: date,
+        actor: dict[str, Any] | None = None,
     ) -> ServiceSale:
         sale = self.repo.get(service_id)
         if not sale:
@@ -820,14 +932,50 @@ class ServiceSaleService:
         sale.commercial_change_date = transition_date
         sale.prorated_amount = None
         sale.billing_proration_note = "Kıst, faturalama adımında hesaplanır."
-        from system.domain.status_flow import canonical_status
-
+        old_status = sale.status
+        sale.status = "satis_onay"
+        sale.contract_durum = "satis_onay"
+        sale.commercial_stage = "pending_teknik"
+        if not sale.handover_kabul_tarihi:
+            sale.handover_kabul_tarihi = date.today()
         self.db.commit()
-        if canonical_status(sale.status) == "faturalama":
-            self._finalize_pending_proration(sale)
+        actor_fields = self._actor_fields(actor=actor)
+        self.log_status_change(
+            sale.id,
+            old_status=old_status,
+            new_status="satis_onay",
+            changed_by=actor_fields.get("changed_by") or "acc_mnger",
+            note=f"{kind} kaydedildi. Handover kabul tarihi: {sale.handover_kabul_tarihi.isoformat()}. Teknik ekip VLAN ve teknik alanları güncelleyebilir.",
+            actor_user_id=actor_fields.get("actor_user_id"),
+            actor_name=actor_fields.get("actor_name"),
+            actor_role=actor_fields.get("actor_role") or "acc_mnger",
+            action_kind="commercial_change",
+        )
         return sale
 
-    def cancel_service(self, service_id: int, *, reason: str, cancel_on: date) -> ServiceSale:
+    def confirm_commercial_technical(self, service_id: int, *, changed_by: str, actor: dict[str, Any] | None = None) -> ServiceSale:
+        sale = self.repo.get(service_id)
+        if not sale:
+            raise ValueError("Hizmet bulunamadı")
+        if (sale.commercial_stage or "") != "pending_teknik":
+            raise ValueError("Teknik onay için bekleyen upgrade veya downgrade yok.")
+        sale.commercial_stage = "pending_faturalama"
+        self.db.commit()
+        actor_fields = self._actor_fields(actor=actor)
+        self.log_status_change(
+            sale.id,
+            old_status=sale.status,
+            new_status=sale.status,
+            changed_by=changed_by or actor_fields.get("changed_by") or "teknik_ekip",
+            note="Teknik alanlar onaylandı. Sonraki adım: faturalama.",
+            actor_user_id=actor_fields.get("actor_user_id"),
+            actor_name=actor_fields.get("actor_name"),
+            actor_role=actor_fields.get("actor_role") or changed_by or "teknik_ekip",
+            action_kind="commercial_confirm",
+        )
+        return sale
+
+    def cancel_service(self, service_id: int, *, reason: str, cancel_on: date, actor: dict[str, Any] | None = None) -> ServiceSale:
         sale = self.repo.get(service_id)
         if not sale:
             raise ValueError("Hizmet bulunamadı")
@@ -839,23 +987,89 @@ class ServiceSaleService:
         from system.services.master_data_service import MasterDataService
 
         old_status = sale.status
-        monthly = float(sale.fiyat or 0)
-        result = cancellation_amount(monthly, cancel_on)
         sale.iptal_nedeni = clean_reason
-        sale.status = "iptal"
-        sale.contract_durum = "iptal"
-        self._store_proration_invoice(sale, result, kind="iptal")
+        sale.commercial_change_type = "iptal"
+        sale.commercial_change_date = cancel_on
+        sale.commercial_stage = "pending_release"
+        sale.status = "satis_onay"
+        sale.contract_durum = "satis_onay"
+        sale.billing_proration_note = "İptal kıstı, iptal kesinleşince hesaplanır."
+        self.db.commit()
+        actor_fields = self._actor_fields(actor=actor)
+        self.log_status_change(
+            sale.id,
+            old_status=old_status,
+            new_status="satis_onay",
+            changed_by=actor_fields.get("changed_by") or "acc_mnger",
+            note=f"İptal talebi: {clean_reason}. Teknik ekip atanmış IP'yi havuza döndürmelidir.",
+            actor_user_id=actor_fields.get("actor_user_id"),
+            actor_name=actor_fields.get("actor_name"),
+            actor_role=actor_fields.get("actor_role") or "acc_mnger",
+            action_kind="cancel",
+        )
+        return sale
+
+    def release_cancel_ips(self, service_id: int, *, changed_by: str, actor: dict[str, Any] | None = None) -> ServiceSale:
+        from system.services.master_data_service import MasterDataService
+
+        sale = self.repo.get(service_id)
+        if not sale:
+            raise ValueError("Hizmet bulunamadı")
+        if (sale.commercial_stage or "") != "pending_release":
+            raise ValueError("IP iadesi için bekleyen iptal yok.")
         MasterDataService(self.db).release_to_available(sale.id)
         sale.assigned_ip = None
+        sale.commercial_stage = "pending_finalize"
         self.db.commit()
+        actor_fields = self._actor_fields(actor=actor)
+        self.log_status_change(
+            sale.id,
+            old_status=sale.status,
+            new_status=sale.status,
+            changed_by=changed_by or actor_fields.get("changed_by") or "teknik_ekip",
+            note="Atanmış IP IP Havuzu'nda available durumuna alındı.",
+            actor_user_id=actor_fields.get("actor_user_id"),
+            actor_name=actor_fields.get("actor_name"),
+            actor_role=actor_fields.get("actor_role") or changed_by or "teknik_ekip",
+            action_kind="cancel_release",
+        )
+        return sale
+
+    def finalize_cancel(self, service_id: int, *, changed_by: str, actor: dict[str, Any] | None = None) -> ServiceSale:
+        from system.domain.billing_proration import cancellation_amount
+
+        sale = self.repo.get(service_id)
+        if not sale:
+            raise ValueError("Hizmet bulunamadı")
+        if (sale.commercial_stage or "") != "pending_finalize":
+            raise ValueError("İptal kesinleştirmeden önce IP iadesi tamamlanmalıdır.")
+        cancel_on = sale.commercial_change_date or date.today()
+        result = cancellation_amount(float(sale.fiyat or 0), cancel_on)
+        old_status = sale.status
+        sale.status = "iptal"
+        sale.contract_durum = "iptal"
+        sale.commercial_stage = None
+        self._store_proration_invoice(sale, result, kind="iptal")
+        self.db.commit()
+        actor_fields = self._actor_fields(actor=actor)
         self.log_status_change(
             sale.id,
             old_status=old_status,
             new_status="iptal",
-            note=f"İptal nedeni: {clean_reason}. {sale.billing_proration_note or ''}",
+            changed_by=changed_by or actor_fields.get("changed_by") or "acc_mnger",
+            note=f"İptal kesinleşti. {sale.billing_proration_note or ''}",
+            actor_user_id=actor_fields.get("actor_user_id"),
+            actor_name=actor_fields.get("actor_name"),
+            actor_role=actor_fields.get("actor_role") or changed_by or "acc_mnger",
+            action_kind="cancel_finalize",
         )
-        if canonical_status(old_status) != "iptal":
-            self._notify_status_change(sale, old_status=old_status, new_status="iptal", note=clean_reason)
+        self._notify_status_change(
+            sale,
+            old_status=old_status,
+            new_status="iptal",
+            changed_by=changed_by or "acc_mnger",
+            note=sale.iptal_nedeni or "",
+        )
         return sale
 
     def attach_pop(self, service_id: int, pop_id: int | None) -> ServiceSale:

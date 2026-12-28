@@ -71,13 +71,14 @@ def get_app_engine() -> Engine:
 
 
 @lru_cache
+def radius_enabled() -> bool:
+    return os.getenv("RADIUS_ENABLED", "true").lower() not in {"0", "false", "no", "off"}
+
+
 def get_radius_engine() -> Engine:
-    """RADIUS stays MySQL in production; for local PG tests you can point it at app DB
-    or set RADIUS_ENABLED=false.
-    """
-    if os.getenv("RADIUS_ENABLED", "true").lower() in {"0", "false", "no", "off"}:
-        # Reuse app engine so imports don't crash; queries may still fail if tables missing
-        return get_app_engine()
+    """Subscriber/NAS RADIUS DB. Staff login uses AUTH_PROVIDER, not this engine."""
+    if not radius_enabled():
+        raise RuntimeError("RADIUS abone veritabanı kapalı (RADIUS_ENABLED=false).")
 
     radius_driver = (os.getenv("RADIUS_DB_DRIVER") or db_driver()).strip().lower()
     if radius_driver in {"postgres", "postgresql", "pgsql", "psql"}:
@@ -130,12 +131,26 @@ def _ensure_columns(engine: Engine) -> None:
         "ALTER TABLE service_sales ADD COLUMN IF NOT EXISTS handover_kabul_tarihi DATE",
         "ALTER TABLE service_sales ADD COLUMN IF NOT EXISTS faturalama_tarihi DATE",
         "ALTER TABLE service_sales ADD COLUMN IF NOT EXISTS commercial_change_type VARCHAR(20)",
+        "ALTER TABLE service_sales ADD COLUMN IF NOT EXISTS commercial_stage VARCHAR(30)",
         "ALTER TABLE service_sales ADD COLUMN IF NOT EXISTS commercial_change_date DATE",
         "ALTER TABLE service_sales ADD COLUMN IF NOT EXISTS previous_fiyat NUMERIC(15,2)",
         "ALTER TABLE service_sales ADD COLUMN IF NOT EXISTS previous_hiz VARCHAR(50)",
         "ALTER TABLE service_sales ADD COLUMN IF NOT EXISTS prorated_amount NUMERIC(15,2)",
         "ALTER TABLE service_sales ADD COLUMN IF NOT EXISTS billing_proration_note TEXT",
         "ALTER TABLE service_sales ADD COLUMN IF NOT EXISTS iptal_nedeni TEXT",
+        "ALTER TABLE users ADD COLUMN IF NOT EXISTS partner_id INTEGER",
+        "ALTER TABLE users ADD COLUMN IF NOT EXISTS account_manager_id INTEGER",
+        "ALTER TABLE customers ADD COLUMN IF NOT EXISTS partner_id INTEGER",
+        "ALTER TABLE customers ADD COLUMN IF NOT EXISTS account_manager_id INTEGER",
+        "ALTER TABLE service_sales ADD COLUMN IF NOT EXISTS partner_id INTEGER",
+        "ALTER TABLE service_sales ADD COLUMN IF NOT EXISTS account_manager_id INTEGER",
+        "ALTER TABLE service_sales ADD COLUMN IF NOT EXISTS teknik_user_id INTEGER",
+        "ALTER TABLE service_status_logs ADD COLUMN IF NOT EXISTS actor_user_id INTEGER",
+        "ALTER TABLE service_status_logs ADD COLUMN IF NOT EXISTS actor_name VARCHAR(160)",
+        "ALTER TABLE service_status_logs ADD COLUMN IF NOT EXISTS actor_role VARCHAR(50)",
+        "ALTER TABLE service_status_logs ADD COLUMN IF NOT EXISTS target_user_id INTEGER",
+        "ALTER TABLE service_status_logs ADD COLUMN IF NOT EXISTS target_user_name VARCHAR(160)",
+        "ALTER TABLE service_status_logs ADD COLUMN IF NOT EXISTS action_kind VARCHAR(40)",
     ]
     with engine.begin() as conn:
         for stmt in statements:
@@ -157,8 +172,8 @@ def init_engines() -> None:
     if os.getenv("INIT_SCHEMA", "false").lower() in {"1", "true", "yes", "on"}:
         init_schema()
         print(f"[db] schema ensured ({db_driver()})")
-    if os.getenv("RADIUS_ENABLED", "true").lower() in {"0", "false", "no", "off"}:
-        print("[db] RADIUS disabled (local mode)")
+    if not radius_enabled():
+        print("[db] RADIUS subscriber sync disabled")
         return
     try:
         with get_radius_engine().connect() as conn:

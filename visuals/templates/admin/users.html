@@ -1,0 +1,119 @@
+{% extends "base.html" %}
+{% block content %}
+<div class="page-head">
+  <div>
+    <h1>Kullanıcılar</h1>
+    <div class="page-meta">Personel hesabı, rol ve kayıt bağlantısı</div>
+  </div>
+  <div class="toolbar" style="margin: 0">
+    <button class="btn green" type="button" onclick="document.getElementById('user-create-modal').style.display='flex'">Yeni Kullanıcı Ekle</button>
+    <a class="btn ghost" href="/admin/masters">Yönetim</a>
+  </div>
+</div>
+
+{% if error %}<div class="error">{{ error }}</div>{% endif %}
+{% if saved %}<div class="alert success">Kayıt güncellendi.</div>{% endif %}
+
+<div class="pill-tabs admin-tabs">
+  <a class="pill-tab {% if tab == 'all' %}active{% endif %}" href="/admin/users?tab=all">Tümü</a>
+  <a class="pill-tab {% if tab == 'admin' %}active{% endif %}" href="/admin/users?tab=admin">Admin</a>
+  <a class="pill-tab {% if tab == 'manager' %}active{% endif %}" href="/admin/users?tab=manager">Manager</a>
+  <a class="pill-tab {% if tab == 'partners' %}active{% endif %}" href="/admin/users?tab=partners">Partners</a>
+  <a class="pill-tab {% if tab == 'teknik' %}active{% endif %}" href="/admin/users?tab=teknik">Teknik Ekip</a>
+  {% if pending_count %}
+  <a class="pill-tab {% if tab == 'pending' %}active{% endif %}" href="/admin/users?tab=pending">Onay bekleyen ({{ pending_count }})</a>
+  {% endif %}
+</div>
+
+{% for row in users or [] %}
+<section class="panel">
+  <form method="post" action="/admin/users" class="grid-3">
+    <input type="hidden" name="record_id" value="{{ row.id }}" />
+    <input name="username" value="{{ row.username }}" required />
+    <input name="full_name" value="{{ row.full_name }}" />
+    <input name="email" value="{{ row.email }}" />
+    <select name="role_id" required>
+      {% for role in roles or [] %}
+      <option value="{{ role.id }}" {% if row.role_id == role.id %}selected{% endif %}>{{ role.role_name }} ({{ role.role_code }})</option>
+      {% endfor %}
+    </select>
+    <select name="partner_id">
+      <option value="">Partner bağlantısı</option>
+      {% for item in partners or [] %}
+      <option value="{{ item.id }}" {% if row.partner_id is not none and row.partner_id == item.id %}selected{% endif %}>{{ item.name }}</option>
+      {% endfor %}
+    </select>
+    <select name="account_manager_id">
+      <option value="">Hesap yöneticisi bağlantısı</option>
+      {% for item in account_managers or [] %}
+      <option value="{{ item.id }}" {% if row.account_manager_id is not none and row.account_manager_id == item.id %}selected{% endif %}>{{ item.full_name }}</option>
+      {% endfor %}
+    </select>
+    <label><input type="checkbox" name="is_active" {% if row.is_active %}checked{% endif %} /> Aktif</label>
+    {% if not row.is_active %}<span class="muted">Onay bekliyor</span>{% endif %}
+    {% if row.role_code == 'teknik_ekip' %}
+    <div class="srv-span-all">
+      <div class="muted">Atanan saha servisleri</div>
+      {% for sale in services or [] %}
+      <label style="display:inline-flex;gap:6px;margin:4px 10px 0 0">
+        <input type="checkbox" name="teknik_service_ids" value="{{ sale.id }}" {% if sale.teknik_user_id is not none and sale.teknik_user_id == row.id %}checked{% endif %} />
+        #{{ sale.id }} · {{ sale.status }}
+      </label>
+      {% endfor %}
+    </div>
+    {% endif %}
+    <button class="btn ghost sm" type="submit">Kaydet</button>
+  </form>
+  <form method="post" action="/admin/users/{{ row.id }}/password" class="grid-3" style="margin-top:8px">
+    <input name="password" type="password" placeholder="Yeni şifre" required />
+    <button class="btn sm" type="submit">Şifreyi sıfırla</button>
+  </form>
+</section>
+{% else %}
+<p class="muted">Bu sekmede kullanıcı yok.</p>
+{% endfor %}
+
+<div id="user-create-modal" style="display:none;position:fixed;inset:0;background:rgba(17,24,39,.45);align-items:center;justify-content:center;z-index:200">
+  <div class="panel" style="width:min(720px,92vw);max-height:90vh;overflow:auto">
+    <div class="panel-head">
+      <h2>Yeni Kullanıcı Ekle</h2>
+      <button class="btn ghost sm" type="button" onclick="document.getElementById('user-create-modal').style.display='none'">Kapat</button>
+    </div>
+    <form method="post" action="/admin/users" class="grid-3">
+      <input name="full_name" placeholder="Ad soyad" required />
+      <input name="username" placeholder="Kullanıcı adı" required />
+      <input name="email" placeholder="E-posta" />
+      <input name="password" type="password" placeholder="Şifre" required />
+      <select name="role_id" required>
+        {% for role in roles or [] %}
+        <option value="{{ role.id }}">{{ role.role_name }} ({{ role.role_code }})</option>
+        {% endfor %}
+      </select>
+      <select name="partner_id">
+        <option value="">Partner bağlantısı</option>
+        {% for row in partners or [] %}
+        <option value="{{ row.id }}">{{ row.name }}</option>
+        {% endfor %}
+      </select>
+      <select name="account_manager_id">
+        <option value="">Hesap yöneticisi bağlantısı</option>
+        {% for row in account_managers or [] %}
+        <option value="{{ row.id }}">{{ row.full_name }}</option>
+        {% endfor %}
+      </select>
+      <label><input type="checkbox" name="is_active" checked /> Aktif</label>
+      <p class="muted srv-span-all">Partner hesapları <a href="/admin/masters#partner">Yönetim &gt; Partners</a> kaydına bağlanır. Yeni partner eklendikten sonra bu listede görünür.</p>
+      <button class="btn green sm" type="submit">Oluştur</button>
+    </form>
+  </div>
+</div>
+
+<style>
+  .pill-tabs { display: flex; gap: 8px; flex-wrap: wrap; margin: 0 0 14px; }
+  .pill-tab {
+    display: inline-flex; align-items: center; padding: .4rem .8rem; border: 1px solid #e5e7eb;
+    border-radius: 999px; background: #fff; color: #111827; font-weight: 650;
+  }
+  .pill-tab.active { background: #eef2ff; color: #3730a3; border-color: #c7d2fe; }
+</style>
+{% endblock %}

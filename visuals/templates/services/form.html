@@ -278,7 +278,7 @@
           <option
             value="IP Satınalma"
             data-source="tablo_3"
-            data-type="metro"
+            data-type="ip"
             data-billing="tek seferlik"
             data-display-pattern="ip_subnet">
             IP Satınalma
@@ -286,7 +286,7 @@
           <option
             value="IP Kiralama Hizmeti"
             data-source="tablo_3"
-            data-type="metro"
+            data-type="ip"
             data-billing="aylık"
             data-display-pattern="ip_subnet">
             IP Kiralama Hizmeti
@@ -524,6 +524,11 @@
       <label>Başlangıç Tarihi</label>
       <input name="start_date" type="date" value="{{ today or '' }}" />
     </div>
+  </div>
+
+  <div class="field" style="margin-top: 10px">
+    <label for="tahmini_kurulum_tarihi">Tahmini Kurulum Tarihi</label>
+    <input type="date" name="tahmini_kurulum_tarihi" id="tahmini_kurulum_tarihi" />
   </div>
 
   <div id="money_summary" class="price-summary">Katalog Kaynağı: — | Birim Fiyat: 0,00 TL × 1 = Toplam: 0,00 TL</div>
@@ -1066,7 +1071,13 @@
     if (circuitSel) circuitSel.required = Boolean(showP2pCap);
 
     const ipPanel = document.getElementById("ip_source_panel");
-    const internetL1 = ["ME RS Internet Hizmeti", "ME IF Internet Hizmeti", "WIFI Internet Hizmeti"];
+    const internetL1 = [
+      "ME RS Internet Hizmeti",
+      "ME IF Internet Hizmeti",
+      "WIFI Internet Hizmeti",
+      "IP Satınalma",
+      "IP Kiralama Hizmeti",
+    ];
     if (ipPanel) ipPanel.style.display = internetL1.includes(l1Val) ? "block" : "none";
     const relatedChk = document.getElementById("is_related");
     if (l1Val === "ME IF Internet Hizmeti" && relatedChk && !relatedChk.checked) {

@@ -8,16 +8,23 @@ FORWARD_STATUSES: list[tuple[str, str, str, str]] = [
     ("teklif", "Teklif", "teklif_giris_tarihi", "Teklif Giriş Tarihi"),
     ("kurulum", "Kurulum", "kurulum_baslangic_tarihi", "Kurulum başlangıç tarihi"),
     ("handover", "Handover", "kurulum_tamamlanma_tarihi", "Kurulum tamamlanma tarihi"),
-    ("satis_onay", "Satış Onay", "handover_kabul_tarihi", "Handover kabul tarihi"),
+    ("satis_onay", "Satış Onayı", "handover_kabul_tarihi", "Handover kabul tarihi"),
     ("faturalama", "Faturalama", "faturalama_tarihi", "Faturalama tarihi"),
 ]
 
 NEXT_HINTS = {
-    "teklif": "Sonraki adım: hesap yöneticisi teklif onayı",
-    "kurulum": "Sonraki adım: teknik ekip kurulumu",
-    "handover": "Sonraki adım: teknik ekip müşteri handover onayı",
-    "satis_onay": "Sonraki adım: hesap yöneticisi onayı",
+    "teklif": "Sonraki adım: kurulum",
+    "kurulum": "Sonraki adım: handover",
+    "handover": "Sonraki adım: satış onayı",
+    "satis_onay": "Sonraki adım: faturalama",
     "faturalama": "Faturalama tamamlandı",
+}
+
+STEP_ACTORS = {
+    "kurulum": "acc_mnger",
+    "handover": "teknik_ekip",
+    "satis_onay": "teknik_ekip",
+    "faturalama": "acc_mnger",
 }
 
 _ALIASES = {
@@ -25,6 +32,9 @@ _ALIASES = {
     "acc_mnger_onay": "satis_onay",
     "satis onay": "satis_onay",
     "satış onay": "satis_onay",
+    "satis onayi": "satis_onay",
+    "satış onayı": "satis_onay",
+    "satis_onayi": "satis_onay",
     "onaylandi": "faturalama",
     "onaylandı": "faturalama",
     "faturalanan": "faturalama",
