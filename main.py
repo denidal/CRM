@@ -50,9 +50,15 @@ async def lifespan(app: FastAPI):
         print("[startup] DB bağlantıları hazır")
         try:
             from data.config.db import SessionLocal
+            from data.migrations.customer_card_upgrade import upgrade_customer_card
+            from data.migrations.service_identity_upgrade import upgrade_service_identity
+            from data.migrations.catalog_capability_upgrade import upgrade_catalog_capability
             from system.services.master_data_service import MasterDataService
             from system.services.user_service import UserService
 
+            upgrade_customer_card()
+            upgrade_service_identity()
+            upgrade_catalog_capability()
             with SessionLocal() as session:
                 MasterDataService(session).ensure_schema()
                 UserService(session).ensure_schema()

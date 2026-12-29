@@ -151,10 +151,25 @@ def _ensure_columns(engine: Engine) -> None:
         "ALTER TABLE service_status_logs ADD COLUMN IF NOT EXISTS target_user_id INTEGER",
         "ALTER TABLE service_status_logs ADD COLUMN IF NOT EXISTS target_user_name VARCHAR(160)",
         "ALTER TABLE service_status_logs ADD COLUMN IF NOT EXISTS action_kind VARCHAR(40)",
+        "ALTER TABLE service_status_logs ADD COLUMN IF NOT EXISTS before_snapshot TEXT",
+        "ALTER TABLE service_status_logs ADD COLUMN IF NOT EXISTS after_snapshot TEXT",
+        "ALTER TABLE products ADD COLUMN IF NOT EXISTS l1_servis_adi VARCHAR(120)",
+        "ALTER TABLE products ADD COLUMN IF NOT EXISTS requires_pop BOOLEAN NOT NULL DEFAULT FALSE",
+        "ALTER TABLE products ADD COLUMN IF NOT EXISTS requires_p2p_link BOOLEAN NOT NULL DEFAULT FALSE",
+        "ALTER TABLE products ADD COLUMN IF NOT EXISTS requires_b_ucu BOOLEAN NOT NULL DEFAULT FALSE",
+        "ALTER TABLE products ADD COLUMN IF NOT EXISTS requires_circuit_type BOOLEAN NOT NULL DEFAULT FALSE",
+        "ALTER TABLE products ADD COLUMN IF NOT EXISTS full_form BOOLEAN NOT NULL DEFAULT FALSE",
     ]
     with engine.begin() as conn:
         for stmt in statements:
             conn.execute(text(stmt))
+    from data.migrations.customer_card_upgrade import upgrade_customer_card
+    from data.migrations.service_identity_upgrade import upgrade_service_identity
+    from data.migrations.catalog_capability_upgrade import upgrade_catalog_capability
+
+    upgrade_customer_card(engine)
+    upgrade_service_identity(engine)
+    upgrade_catalog_capability(engine)
 
 
 def init_schema() -> None:

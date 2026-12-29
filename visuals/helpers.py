@@ -176,6 +176,7 @@ def sale_dict(s: Any) -> dict[str, Any]:
         "fiyat": getattr(s, "fiyat", None),
         "para_birimi": getattr(s, "para_birimi", None),
         "sozlesme_no": getattr(s, "sozlesme_no", None),
+        "siparis_formu_no": getattr(s, "siparis_formu_no", None),
         "sozlesme_suresi": getattr(s, "sozlesme_suresi", None),
         "sozlesme_baslangic_tarihi": getattr(s, "sozlesme_baslangic_tarihi", None),
         "sozlesme_bitis_tarihi": getattr(s, "sozlesme_bitis_tarihi", None),

@@ -19,6 +19,7 @@ ACC_MNGER = "acc_mnger"
 TEKNIK = "teknik_ekip"
 COMMERCIAL_ROLES = {PARTNER, ACC_MNGER}
 FIELD_STATUSES = {"kurulum", "handover", "satis_onay", "kurulumda", "installation"}
+KURULUM_STATUSES = {"kurulum", "kurulumda", "installation"}
 
 ROLE_LABELS = {
     ADMIN: "Yönetici",
@@ -74,8 +75,12 @@ def is_manager(user: dict[str, Any] | None) -> bool:
         return False
 
 
-def can_assign_handover(user: dict[str, Any] | None) -> bool:
+def can_assign_kurulum(user: dict[str, Any] | None) -> bool:
     return is_admin(user) or is_manager(user)
+
+
+def can_assign_handover(user: dict[str, Any] | None) -> bool:
+    return can_assign_kurulum(user)
 
 
 def actor_snapshot(user: dict[str, Any] | None) -> dict[str, Any]:
@@ -106,7 +111,7 @@ def is_teknik(user: dict[str, Any] | None) -> bool:
 def _teknik_queue_clause(user_id: int):
     return or_(
         ServiceSale.teknik_user_id == user_id,
-        (ServiceSale.status == "handover") & (ServiceSale.teknik_user_id.is_(None)),
+        (ServiceSale.status == "kurulum") & (ServiceSale.teknik_user_id.is_(None)),
     )
 
 
@@ -133,6 +138,14 @@ def can_create_customer(user: dict[str, Any] | None) -> bool:
     if is_admin(user):
         return True
     return role_of(user) == PARTNER and bool((user or {}).get("partner_id"))
+
+
+def can_edit_customer_card(user: dict[str, Any] | None) -> bool:
+    if not user:
+        return False
+    if is_teknik(user):
+        return False
+    return True
 
 
 def apply_created_customer_scope(db: Session, user: dict[str, Any], customer: Customer) -> Customer:
@@ -270,6 +283,10 @@ def assert_service_access(db: Session, user: dict[str, Any], sale: ServiceSale |
         raise HTTPException(status_code=403, detail="Bu servis kaydına erişim yok.")
 
 
+def _sale_status(sale: ServiceSale | None) -> str:
+    return ((sale.status if sale is not None else "") or "").strip()
+
+
 def can_mutate_service(user: dict[str, Any], sale: ServiceSale | None) -> bool:
     if sale is None:
         return False
@@ -280,22 +297,57 @@ def can_mutate_service(user: dict[str, Any], sale: ServiceSale | None) -> bool:
     return True
 
 
+def can_edit_installation(user: dict[str, Any], sale: ServiceSale | None) -> bool:
+    if sale is None:
+        return False
+    if is_admin(user):
+        return True
+    if is_teknik(user):
+        return (
+            _sale_status(sale) in KURULUM_STATUSES
+            and sale.teknik_user_id is not None
+            and int(sale.teknik_user_id) == int(user["id"])
+        )
+    return True
+
+
 def assert_service_mutate(db: Session, user: dict[str, Any], sale: ServiceSale | None) -> None:
     assert_service_access(db, user, sale)
     if not can_mutate_service(user, sale):
         raise HTTPException(status_code=403, detail="Bu servisi yalnızca atanan teknisyen düzenleyebilir.")
 
 
+def assert_service_edit(db: Session, user: dict[str, Any], sale: ServiceSale | None) -> None:
+    assert_service_access(db, user, sale)
+    if not can_edit_installation(user, sale):
+        raise HTTPException(
+            status_code=403,
+            detail="Kurulum bilgilerini yalnızca atanan teknisyen kurulum aşamasında düzenleyebilir.",
+        )
+
+
 def can_claim_service(user: dict[str, Any], sale: ServiceSale | None) -> bool:
     if sale is None or not is_teknik(user):
         return False
-    status = (sale.status or "").strip()
-    return status == "handover" and sale.teknik_user_id is None
+    return _sale_status(sale) in KURULUM_STATUSES and sale.teknik_user_id is None
 
 
-def claim_handover_service(db: Session, user: dict[str, Any], service_id: int) -> ServiceSale:
+def _assignment_note(actor_name: str, previous_name: str, target_name: str) -> str:
+    return f"{actor_name} · kurulum atama · Teknik Ekip: {previous_name} → {target_name}"
+
+
+def _user_display_name(db: Session, user_id: int | None) -> str:
+    if not user_id:
+        return "Atanmamış"
+    row = db.get(User, int(user_id))
+    if row is None:
+        return "Atanmamış"
+    return (row.full_name or row.username or "").strip() or "Atanmamış"
+
+
+def claim_kurulum_service(db: Session, user: dict[str, Any], service_id: int) -> ServiceSale:
     if not is_teknik(user):
-        raise HTTPException(status_code=403, detail="Handover kaydını yalnızca teknik ekip üzerine alabilir.")
+        raise HTTPException(status_code=403, detail="Kurulum kaydını yalnızca teknik ekip üzerine alabilir.")
     sale = db.get(ServiceSale, int(service_id))
     if sale is None:
         raise HTTPException(status_code=404, detail="Hizmet bulunamadı")
@@ -303,7 +355,7 @@ def claim_handover_service(db: Session, user: dict[str, Any], service_id: int) -
         update(ServiceSale)
         .where(
             ServiceSale.id == int(service_id),
-            ServiceSale.status == "handover",
+            ServiceSale.status == "kurulum",
             ServiceSale.teknik_user_id.is_(None),
         )
         .values(teknik_user_id=int(user["id"]))
@@ -312,20 +364,72 @@ def claim_handover_service(db: Session, user: dict[str, Any], service_id: int) -
     if result.rowcount != 1:
         raise HTTPException(
             status_code=409,
-            detail="Bu handover kaydı alınamadı. Kayıt başka bir teknisyene atanmış veya artık kuyrukta değil.",
+            detail="Bu kurulum kaydı alınamadı. Kayıt başka bir teknisyene atanmış veya artık kuyrukta değil.",
         )
     db.refresh(sale)
     from system.services.service_sale_service import ServiceSaleService
 
     actor = actor_snapshot(user)
+    actor_name = actor.get("actor_name") or actor.get("changed_by") or "teknik_ekip"
+    target_name = actor_name
     ServiceSaleService(db).log_status_change(
         sale.id,
         old_status=sale.status,
         new_status=sale.status,
-        note=f"Handover kaydı üzerine alındı. Atanan teknisyen: {actor.get('actor_name') or actor.get('changed_by')}.",
+        note=_assignment_note(str(actor_name), "Atanmamış", str(target_name)),
         action_kind="claim",
         target_user_id=int(user["id"]),
-        target_user_name=actor.get("actor_name"),
+        target_user_name=str(target_name),
+        **{k: actor[k] for k in ("changed_by", "actor_user_id", "actor_name", "actor_role")},
+    )
+    return sale
+
+
+def claim_handover_service(db: Session, user: dict[str, Any], service_id: int) -> ServiceSale:
+    return claim_kurulum_service(db, user, service_id)
+
+
+def assign_kurulum_service(
+    db: Session,
+    user: dict[str, Any],
+    service_id: int,
+    teknik_user_id: int,
+) -> ServiceSale:
+    if not can_assign_kurulum(user):
+        raise HTTPException(status_code=403, detail="Kurulum ataması yalnızca yönetici veya hesap yöneticisi içindir.")
+    sale = db.get(ServiceSale, int(service_id))
+    if sale is None:
+        raise HTTPException(status_code=404, detail="Hizmet bulunamadı")
+    if not can_access_service(db, user, sale):
+        raise HTTPException(status_code=403, detail="Bu servis kaydına erişim yok.")
+    if _sale_status(sale) not in KURULUM_STATUSES:
+        raise HTTPException(status_code=409, detail="Yalnızca kurulum durumundaki servisler atanabilir.")
+    target = db.get(User, int(teknik_user_id))
+    if target is None or not target.is_active:
+        raise HTTPException(status_code=400, detail="Teknik ekip kullanıcısı bulunamadı.")
+    target_role = db.get(UserRole, target.role_id) if target.role_id else None
+    role_code = normalize_role(target_role.role_code) if target_role else ""
+    if role_code != TEKNIK and int(target.role_id or 0) != 4:
+        raise HTTPException(status_code=400, detail="Atama yalnızca teknik ekip kullanıcısına yapılabilir.")
+    previous_id = sale.teknik_user_id
+    previous_name = _user_display_name(db, previous_id)
+    sale.teknik_user_id = int(target.id)
+    db.commit()
+    db.refresh(sale)
+    actor = actor_snapshot(user)
+    actor_name = actor.get("actor_name") or actor.get("changed_by") or "acc_mnger"
+    target_name = (target.full_name or target.username or "").strip()
+    action = "reassign" if previous_id else "assign"
+    from system.services.service_sale_service import ServiceSaleService
+
+    ServiceSaleService(db).log_status_change(
+        sale.id,
+        old_status=sale.status,
+        new_status=sale.status,
+        note=_assignment_note(str(actor_name), previous_name, target_name),
+        action_kind=action,
+        target_user_id=int(target.id),
+        target_user_name=target_name,
         **{k: actor[k] for k in ("changed_by", "actor_user_id", "actor_name", "actor_role")},
     )
     return sale
@@ -337,42 +441,7 @@ def assign_handover_service(
     service_id: int,
     teknik_user_id: int,
 ) -> ServiceSale:
-    if not can_assign_handover(user):
-        raise HTTPException(status_code=403, detail="Handover ataması yalnızca yönetici veya hesap yöneticisi içindir.")
-    sale = db.get(ServiceSale, int(service_id))
-    if sale is None:
-        raise HTTPException(status_code=404, detail="Hizmet bulunamadı")
-    if not can_access_service(db, user, sale):
-        raise HTTPException(status_code=403, detail="Bu servis kaydına erişim yok.")
-    if (sale.status or "").strip() != "handover":
-        raise HTTPException(status_code=409, detail="Yalnızca handover durumundaki servisler atanabilir.")
-    target = db.get(User, int(teknik_user_id))
-    if target is None or not target.is_active:
-        raise HTTPException(status_code=400, detail="Teknik ekip kullanıcısı bulunamadı.")
-    target_role = db.get(UserRole, target.role_id) if target.role_id else None
-    role_code = normalize_role(target_role.role_code) if target_role else ""
-    if role_code != TEKNIK and int(target.role_id or 0) != 4:
-        raise HTTPException(status_code=400, detail="Atama yalnızca teknik ekip kullanıcısına yapılabilir.")
-    previous_id = sale.teknik_user_id
-    sale.teknik_user_id = int(target.id)
-    db.commit()
-    db.refresh(sale)
-    actor = actor_snapshot(user)
-    target_name = (target.full_name or target.username or "").strip()
-    action = "reassign" if previous_id else "assign"
-    from system.services.service_sale_service import ServiceSaleService
-
-    ServiceSaleService(db).log_status_change(
-        sale.id,
-        old_status=sale.status,
-        new_status=sale.status,
-        note=f"Handover ataması: {target_name}.",
-        action_kind=action,
-        target_user_id=int(target.id),
-        target_user_name=target_name,
-        **{k: actor[k] for k in ("changed_by", "actor_user_id", "actor_name", "actor_role")},
-    )
-    return sale
+    return assign_kurulum_service(db, user, service_id, teknik_user_id)
 
 
 def actor_for_user(user: dict[str, Any]) -> str:

@@ -6,7 +6,7 @@ from datetime import date, datetime
 from decimal import Decimal
 from typing import Optional
 
-from sqlalchemy import Date, DateTime, ForeignKey, Integer, Numeric, String, Text, func
+from sqlalchemy import Boolean, Date, DateTime, ForeignKey, Integer, Numeric, String, Text, func
 from sqlalchemy.orm import Mapped, mapped_column, relationship
 
 from data.config.db import Base
@@ -84,6 +84,12 @@ class Product(Base):
     billing_type: Mapped[str] = mapped_column(String(50), nullable=False)  # "aylık" or "tek seferlik"
     speed_or_capacity_option: Mapped[Optional[str]] = mapped_column(String(255), nullable=True)
     table_reference: Mapped[Optional[str]] = mapped_column(String(50), nullable=True)
+    l1_servis_adi: Mapped[Optional[str]] = mapped_column(String(120), nullable=True)
+    requires_pop: Mapped[bool] = mapped_column(Boolean, nullable=False, default=False, server_default="false")
+    requires_p2p_link: Mapped[bool] = mapped_column(Boolean, nullable=False, default=False, server_default="false")
+    requires_b_ucu: Mapped[bool] = mapped_column(Boolean, nullable=False, default=False, server_default="false")
+    requires_circuit_type: Mapped[bool] = mapped_column(Boolean, nullable=False, default=False, server_default="false")
+    full_form: Mapped[bool] = mapped_column(Boolean, nullable=False, default=False, server_default="false")
 
     # Existing fields kept for compatibility
     description: Mapped[Optional[str]] = mapped_column(Text, nullable=True)

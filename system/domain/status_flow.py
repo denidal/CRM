@@ -13,10 +13,10 @@ FORWARD_STATUSES: list[tuple[str, str, str, str]] = [
 ]
 
 NEXT_HINTS = {
-    "teklif": "Sonraki adım: kurulum",
-    "kurulum": "Sonraki adım: handover",
-    "handover": "Sonraki adım: satış onayı",
-    "satis_onay": "Sonraki adım: faturalama",
+    "teklif": "Sonraki adım: acc_mnger teklif onayı alma",
+    "kurulum": "Sonraki adım: teknik ekip kurulum tamamlama",
+    "handover": "Sonraki adım: teknik ekip müşteri teknik ekiplerinden handover onayını alma",
+    "satis_onay": "Sonraki adım: acc_mnger onaylama",
     "faturalama": "Faturalama tamamlandı",
 }
 

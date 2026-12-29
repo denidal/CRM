@@ -3,12 +3,13 @@
 {% set title_text = row.product_name or row.servis_gosterim_adi or row.paket_adi or row.internet_hiz or row.l1_servis_adi or ('Servis #' ~ row.id) %}
 {% set cur_status = row.durum or row.status or row.contract_durum or '—' %}
 {% set manager_val = row.acc_mnger or row.sales_channel or (customer.yetkili_kisi if customer and customer.yetkili_kisi else '—') %}
-{% set est_install_val = row.tahmini_kurulum_tarihi or (sale.tahmini_kurulum_tarihi.isoformat() if sale and sale.tahmini_kurulum_tarihi else '') %}
 {% set svc_docs = documents if documents is defined and documents else (row.documents if row.documents is defined and row.documents else []) %}
 {% set svc_order_forms = order_forms if order_forms is defined and order_forms else (svc_docs | selectattr('doc_type', 'equalto', 'siparis_formu') | list) %}
 {% set svc_contracts = contracts if contracts is defined and contracts else (svc_docs | selectattr('doc_type', 'in', ['servis_sozlesmesi', 'sozlesme', 'msa']) | list) %}
 {% set show_commercial = show_commercial if show_commercial is defined else true %}
 {% set can_mutate = can_mutate if can_mutate is defined else true %}
+{% set can_edit = can_edit if can_edit is defined else can_mutate %}
+{% set is_teknik = is_teknik if is_teknik is defined else false %}
 {% set can_claim = can_claim if can_claim is defined else false %}
 {% set can_assign = can_assign if can_assign is defined else false %}
 
@@ -18,7 +19,7 @@
       <h1 style="margin: 0">{{ title_text }}</h1>
       <span class="badge blue">{{ cur_status }}</span>
       {% if can_claim %}
-      <span class="badge warn">Handover kuyruğu</span>
+      <span class="badge warn">Kurulum kuyruğu</span>
       {% endif %}
       {% if row.lokasyon_kodu %}
       <span class="badge">{{ row.lokasyon_kodu }}</span>
@@ -45,10 +46,10 @@
         <option value="{{ tech.id }}" {% if row.teknik_user_id is not none and row.teknik_user_id == tech.id %}selected{% endif %}>{{ tech.full_name or tech.username }}</option>
         {% endfor %}
       </select>
-      <button class="btn green" type="submit">Ata</button>
+      <button class="btn green" type="submit">Kurulum Atama</button>
     </form>
     {% endif %}
-    {% if can_mutate %}
+    {% if can_edit %}
     <button type="button" class="btn green" id="toggle-edit-btn" onclick="toggleEditMode()">Düzenle</button>
     {% endif %}
     <a class="btn ghost" href="/servisler?customer_id={{ row.customer_id }}">Servisler</a>
@@ -103,13 +104,10 @@
         <span class="srv-label">Sözleşme No</span><span class="srv-val">{{ row.sozlesme_no or '—' }}</span>
       </div>
       <div class="srv-item">
+        <span class="srv-label">Sipariş Formu No</span><span class="srv-val">{{ row.siparis_formu_no or '—' }}</span>
+      </div>
+      <div class="srv-item">
         <span class="srv-label">Başlangıç Tarihi</span><span class="srv-val">{{ row.sozlesme_baslangic_tarihi or '—' }}</span>
-      </div>
-      <div class="srv-item">
-        <span class="srv-label">Bitiş Tarihi</span><span class="srv-val">{{ row.sozlesme_bitis_tarihi or '—' }}</span>
-      </div>
-      <div class="srv-item">
-        <span class="srv-label">Tahmini Kurulum Tarihi</span><span class="srv-val">{{ est_install_val if est_install_val is not none and est_install_val else '—' }}</span>
       </div>
       <div class="srv-item">
         <span class="srv-label">Teklif Giriş Tarihi</span><span class="srv-val">{{ row.teklif_giris_tarihi or '—' }}</span>
@@ -172,11 +170,23 @@
       <div class="srv-item">
         <span class="srv-label">Statik IP / Havuz</span><span class="srv-val">{{ row.assigned_ip if row.assigned_ip is not none else '—' }}</span>
       </div>
+      <div class="srv-item srv-span-all">
+        <span class="srv-label">Aktif IP</span>
+        <span class="srv-val">
+          {% if assigned_ips %}
+            {% for ip in assigned_ips %}{{ ip.address }} ({{ ip.label or ip.status }}){% if not loop.last %} · {% endif %}{% endfor %}
+          {% elif row.assigned_ip %}
+            {{ row.assigned_ip }} (in-use)
+          {% else %}
+            —
+          {% endif %}
+        </span>
+      </div>
       <div class="srv-item">
         <span class="srv-label">IP kaynağı</span><span class="srv-val">{{ row.ip_source or '—' }}</span>
       </div>
       <div class="srv-item">
-        <span class="srv-label">Tedarikçi devre no</span><span class="srv-val">{{ row.tedarikci_devre_no or '—' }}</span>
+        <span class="srv-label">Tedarikçi No</span><span class="srv-val">{{ row.tedarikci_devre_no or '—' }}</span>
       </div>
       <div class="srv-item">
         <span class="srv-label">P2P tipi</span><span class="srv-val">{{ row.p2p_circuit_type or '—' }}</span>
@@ -186,9 +196,6 @@
       </div>
       <div class="srv-item">
         <span class="srv-label">RADIUS Kullanıcı</span><span class="srv-val">{{ row.radius_username or '—' }}</span>
-      </div>
-      <div class="srv-item">
-        <span class="srv-label">Hat No</span><span class="srv-val">{{ row.hat_no if row.hat_no is not none else '—' }}</span>
       </div>
       <div class="srv-item srv-span-all">
         <span class="srv-label">Notlar</span><span class="srv-val">{{ row.notes or '—' }}</span>
@@ -222,7 +229,9 @@
 </div>
 
 <!-- EDIT FORM -->
+{% if can_edit %}
 <form id="detail-edit-form" method="post" action="/services/{{ row.id }}" enctype="multipart/form-data" style="display: none">
+  {% if not is_teknik %}
   <section class="panel srv-card">
     <div class="panel-head"><h2>Genel & Ticari Bilgileri Düzenle</h2></div>
     <div class="srv-form-grid">
@@ -300,17 +309,17 @@
 
       <div class="field">
         <label>Sözleşme No</label>
-        <input type="text" name="sozlesme_no" value="{{ row.sozlesme_no or '' }}" />
+        <input type="text" name="sozlesme_no" value="{{ row.sozlesme_no or '' }}" {% if row.sozlesme_no %}readonly{% endif %} />
+      </div>
+
+      <div class="field">
+        <label>Sipariş Formu No</label>
+        <input type="text" name="siparis_formu_no" value="{{ row.siparis_formu_no or '' }}" {% if row.siparis_formu_no %}readonly{% endif %} />
       </div>
 
       <div class="field">
         <label>Başlangıç Tarihi</label>
         <input type="date" name="sozlesme_baslangic_tarihi" value="{{ row.sozlesme_baslangic_tarihi or '' }}" />
-      </div>
-
-      <div class="field">
-        <label>Bitiş Tarihi</label>
-        <input type="date" name="sozlesme_bitis_tarihi" value="{{ row.sozlesme_bitis_tarihi or '' }}" />
       </div>
 
       <div class="field">
@@ -333,27 +342,22 @@
         <label for="faturalama_tarihi">Faturalama tarihi</label>
         <input type="date" name="faturalama_tarihi" value="{{ row.faturalama_tarihi or '' }}" />
       </div>
-      <div class="field">
-        <label for="tahmini_kurulum_tarihi">Tahmini Kurulum Tarihi</label>
-        <input
-          type="date"
-          id="tahmini_kurulum_tarihi"
-          name="tahmini_kurulum_tarihi"
-          value="{{ est_install_val }}" />
-      </div>
-
       <div class="field srv-span-all">
         <label>A Ucu</label>
         <input type="text" name="a_ucu" value="{{ row.a_ucu or '' }}" />
       </div>
     </div>
   </section>
+  {% endif %}
 
   <section class="panel srv-card">
     <div class="panel-head"><h2>AccMnger, Teknik & Kurulum Bilgilerini Düzenle</h2></div>
     <div class="srv-form-grid">
       <div class="field">
         <label>Hesap Yöneticisi</label>
+        {% if is_teknik %}
+        <input type="text" value="{{ row.acc_mnger or '' }}" readonly />
+        {% else %}
         <select name="acc_mnger">
           <option value="">— Seçin —</option>
           {% for item in account_managers or [] %}
@@ -365,10 +369,14 @@
           <option value="{{ row.acc_mnger }}" selected>{{ row.acc_mnger }}</option>
           {% endif %}
         </select>
+        {% endif %}
       </div>
 
       <div class="field">
-        <label>Partner</label>
+        <label>Satış Kanalı</label>
+        {% if is_teknik %}
+        <input type="text" value="{{ row.sales_channel or '' }}" readonly />
+        {% else %}
         <select name="sales_channel">
           <option value="">— Seçin —</option>
           {% for item in partners or [] %}
@@ -379,10 +387,14 @@
           <option value="{{ row.sales_channel }}" selected>{{ row.sales_channel }}</option>
           {% endif %}
         </select>
+        {% endif %}
       </div>
 
       <div class="field">
         <label>Sağlayıcı</label>
+        {% if is_teknik %}
+        <input type="text" value="{{ row.provider_code or '' }}" readonly />
+        {% else %}
         <select name="provider_code">
           <option value="">— Seçin —</option>
           {% for item in providers or [] %}
@@ -391,11 +403,17 @@
           </option>
           {% endfor %}
         </select>
+        {% endif %}
       </div>
 
       <div class="field">
         <label>Ekipman Sahipliği</label>
-        <input type="text" name="equipment_ownership" value="{{ row.equipment_ownership or '' }}" />
+        <select name="equipment_ownership">
+          <option value="">— Seçin —</option>
+          <option value="Sağlayıcı" {% if row.equipment_ownership == 'Sağlayıcı' %}selected{% endif %}>Sağlayıcı</option>
+          <option value="Müşteri" {% if row.equipment_ownership == 'Müşteri' %}selected{% endif %}>Müşteri</option>
+          <option value="Interfiber" {% if row.equipment_ownership == 'Interfiber' %}selected{% endif %}>Interfiber</option>
+        </select>
       </div>
 
       <div class="field">
@@ -452,7 +470,7 @@
       </div>
 
       <div class="field">
-        <label>Tedarikçi Devre No</label>
+        <label>Tedarikçi No</label>
         <input type="text" name="tedarikci_devre_no" value="{{ row.tedarikci_devre_no or '' }}" />
       </div>
 
@@ -467,13 +485,13 @@
       </div>
 
       <div class="field">
-        <label>RADIUS Kullanıcı</label>
-        <input type="text" name="radius_username" value="{{ row.radius_username or '' }}" />
+        <label>B Ucu</label>
+        <input type="text" name="b_ucu" value="{{ row.b_ucu or '' }}" />
       </div>
 
       <div class="field">
-        <label>İç Devre No</label>
-        <input type="text" name="hat_no" value="{{ row.hat_no or '' }}" placeholder="Handover'da boşsa üretilir" />
+        <label>RADIUS Kullanıcı</label>
+        <input type="text" name="radius_username" value="{{ row.radius_username or '' }}" />
       </div>
 
       <div class="field">
@@ -511,6 +529,7 @@
     </div>
   </section>
 </form>
+{% endif %}
 
 {% if can_mutate %}
 <section class="panel srv-card" id="lifecycle-actions">
@@ -524,7 +543,7 @@
       <option value="acc_mnger" {% if next_action.actor == 'acc_mnger' %}selected{% endif %}>acc_mnger</option>
       <option value="teknik_ekip" {% if next_action.actor == 'teknik_ekip' %}selected{% endif %}>teknik_ekip</option>
     </select>
-    <div class="muted" style="font-size:.8rem">{{ next_action.note }}{% if next_action.missing %} · {{ next_action.missing | join(' · ') }}{% endif %}</div>
+    <div class="muted" style="font-size:.8rem">{{ next_action.note }} · Sorumlu: {{ next_action.actor }}{% if next_action.missing %} · {{ next_action.missing | join(' · ') }}{% endif %}</div>
     <button class="btn green" type="submit">{{ next_action.label }}</button>
   </form>
   {% else %}
@@ -534,54 +553,69 @@
 {% elif can_claim %}
 <section class="panel srv-card" id="lifecycle-actions">
   <div class="panel-head"><h2>İleri Akış</h2></div>
-  <p class="muted">Bu handover kaydını düzenlemek ve ilerletmek için önce üzerinize alın.</p>
+  <p class="muted">Bu kurulum kaydını düzenlemek ve ilerletmek için önce üzerinize alın.</p>
 </section>
 {% endif %}
 
 {% if show_commercial %}
+{% set mode = commercial_mode or '' %}
+{% set pending_stage = (sale.commercial_stage or row.commercial_stage or '') %}
 <section class="panel srv-card" id="commercial-actions">
   <div class="panel-head"><h2>Upgrade, Downgrade ve İptal</h2></div>
+  {% if pending_stage %}
+  <p class="muted">Bekleyen adım: {{ pending_stage }}. Teknik alanlar ve İleri Akış bu adımı tamamlar.</p>
+  {% elif (row.status or row.durum or '') == 'iptal' %}
+  <p class="muted">Bu servis iptal edilmiştir.</p>
+  {% else %}
   <div class="srv-form-grid">
     <form method="post" action="/services/{{ row.id }}/commercial-change" enctype="multipart/form-data" class="field">
       <label>Upgrade</label>
       <input type="hidden" name="kind" value="upgrade" />
-      <select class="catalog-choice" data-kind="upgrade" required>
+      <select class="catalog-choice" data-kind="upgrade">
         <option value="">Katalogdan seçin</option>
         {% for opt in catalog_options or [] %}
         <option value="{{ opt.label }}" data-price="{{ opt.price }}">{{ opt.label }} · {{ opt.price }} TL</option>
         {% endfor %}
       </select>
-      <input type="hidden" name="new_speed" />
-      <input type="hidden" name="new_price" />
+      <label>Yeni Hız</label>
+      <input type="text" name="new_speed" required />
+      <label>Yeni Fiyat</label>
+      <input type="text" name="new_price" required />
       <div class="muted catalog-preview" style="font-size:.8rem">Katalog fiyatı seçimle dolar.</div>
       <input type="date" name="transition_date" />
-      <input type="file" name="support_doc" accept=".pdf,.doc,.docx" required />
+      <label>Kanıt (e-posta veya sipariş formu)</label>
+      <input type="file" name="support_doc" accept=".pdf,.doc,.docx,.eml,.msg,.png,.jpg,.jpeg" required />
       <button class="btn green" type="submit">Upgrade kaydet</button>
     </form>
     <form method="post" action="/services/{{ row.id }}/commercial-change" enctype="multipart/form-data" class="field">
       <label>Downgrade</label>
       <input type="hidden" name="kind" value="downgrade" />
-      <select class="catalog-choice" data-kind="downgrade" required>
+      <select class="catalog-choice" data-kind="downgrade">
         <option value="">Katalogdan seçin</option>
         {% for opt in catalog_options or [] %}
         <option value="{{ opt.label }}" data-price="{{ opt.price }}">{{ opt.label }} · {{ opt.price }} TL</option>
         {% endfor %}
       </select>
-      <input type="hidden" name="new_speed" />
-      <input type="hidden" name="new_price" />
+      <label>Yeni Hız</label>
+      <input type="text" name="new_speed" required />
+      <label>Yeni Fiyat</label>
+      <input type="text" name="new_price" required />
       <div class="muted catalog-preview" style="font-size:.8rem">Katalog fiyatı seçimle dolar.</div>
       <input type="date" name="transition_date" />
-      <input type="file" name="support_doc" accept=".pdf,.doc,.docx" required />
+      <label>Kanıt (e-posta veya sipariş formu)</label>
+      <input type="file" name="support_doc" accept=".pdf,.doc,.docx,.eml,.msg,.png,.jpg,.jpeg" required />
       <button class="btn" type="submit">Downgrade kaydet</button>
     </form>
     <form method="post" action="/services/{{ row.id }}/cancel" enctype="multipart/form-data" class="field">
-      <label>İptal</label>
+      <label>İptal Nedeni</label>
       <textarea name="reason" rows="3" placeholder="İptal nedeni" required></textarea>
       <input type="date" name="cancel_date" />
-      <input type="file" name="support_doc" accept=".pdf,.doc,.docx" required />
+      <label>Kanıt (e-posta veya sipariş formu)</label>
+      <input type="file" name="support_doc" accept=".pdf,.doc,.docx,.eml,.msg,.png,.jpg,.jpeg" required />
       <button class="btn" type="submit" style="background:#b91c1c">İptali tamamla</button>
     </form>
   </div>
+  {% endif %}
   <p class="muted" style="margin:12px 0 0;max-width:68ch">Faturalamadaki upgrade ve downgrade ayı böler: eski hız ve fiyat ay başından geçiş gününe kadar, yeni hız ve fiyat geçiş gününden ay sonuna kadar. İptal, ay başından iptal gününe kadar kıst yazar; ceza ve donanım ayrı ürün olarak kalır, atanmış IP havuza döner.</p>
 </section>
 {% endif %}
@@ -598,7 +632,10 @@
         {% set actor_name = log.actor_name if log.actor_name is not none else none %}
         {{ actor_role }}{% if actor_name is not none %}: {{ actor_name }}{% endif %}
         {% if log.target_user_name is not none %} · hedef: {{ log.target_user_name }}{% endif %}
+        {% if log.action_kind is not none %} · {{ log.action_kind }}{% endif %}
         {% if log.note is not none %} — {{ log.note }}{% endif %}
+        {% if log.action_kind in ['upgrade', 'downgrade', 'iptal'] and log.before_snapshot is not none %} · önce: {{ log.before_snapshot }}{% endif %}
+        {% if log.action_kind in ['upgrade', 'downgrade', 'iptal'] and log.after_snapshot is not none %} · sonra: {{ log.after_snapshot }}{% endif %}
       </span>
       <span class="muted">{{ log.changed_at.strftime('%Y-%m-%d %H:%M') if log.changed_at else '' }}</span>
     </div>
@@ -747,6 +784,10 @@
   if (hasError) {
     document.addEventListener("DOMContentLoaded", () => toggleEditMode(true));
   }
+  const openTeknikEdit = {{ 'true' if can_edit and ((sale.commercial_stage or '') == 'pending_teknik') else 'false' }};
+  if (openTeknikEdit) {
+    document.addEventListener("DOMContentLoaded", () => toggleEditMode(true));
+  }
   (function () {
     const currentPrice = {% if show_commercial %}{{ row.fiyat if row.fiyat is not none else 0 }}{% else %}0{% endif %};
     const billed = {{ 'true' if (row.status or row.durum or '') in ['faturalama', 'faturalanan', 'aktif', 'active'] else 'false' }};
@@ -782,5 +823,8 @@
       form.querySelector('[name="transition_date"]').addEventListener("change", sync);
     });
   })();
+  if (window.crmBindFileDraft) {
+    window.crmBindFileDraft(document.getElementById("detail-edit-form"), { scope: "service-detail-{{ row.id }}" });
+  }
 </script>
 {% endblock %}

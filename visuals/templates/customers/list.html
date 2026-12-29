@@ -21,11 +21,11 @@
   <button class="btn ghost" type="submit">Ara</button>
 </form>
 
-{% if handover_queue is defined and handover_queue %}
+{% if kurulum_queue is defined and kurulum_queue %}
 <section class="panel">
   <div class="panel-head">
-    <h2>Handover kuyruğu</h2>
-    <span class="badge warn">{{ handover_queue | length }}</span>
+    <h2>Kurulum kuyruğu</h2>
+    <span class="badge warn">{{ kurulum_queue | length }}</span>
   </div>
   <table class="table">
     <thead>
@@ -37,7 +37,7 @@
       </tr>
     </thead>
     <tbody>
-      {% for item in handover_queue %}
+      {% for item in kurulum_queue %}
       <tr>
         <td>{{ item.customer_name or '—' }}</td>
         <td>
@@ -158,8 +158,16 @@
                 {% endif %} {% if srv.durum or srv.status %}
                 <span class="badge blue">{{ srv.durum or srv.status }}</span>
                 {% endif %}
-                {% if (srv.durum or srv.status) == 'handover' and srv.teknik_user_id is none %}
-                <span class="badge warn">Handover kuyruğu</span>
+                {% if (srv.durum or srv.status) == 'kurulum' and srv.teknik_user_id is none %}
+                <span class="badge warn">Kurulum kuyruğu</span>
+                {% endif %}
+                {% if srv.assigned_ips %}
+                <span class="muted" style="font-size:0.8rem">
+                  Aktif IP:
+                  {% for ip in srv.assigned_ips %}{{ ip.address }} ({{ ip.label or ip.status }}){% if not loop.last %} · {% endif %}{% endfor %}
+                </span>
+                {% elif srv.assigned_ip %}
+                <span class="muted" style="font-size:0.8rem">Aktif IP: {{ srv.assigned_ip }} (in-use)</span>
                 {% endif %}
               </div>
               <div class="actions tree-actions">
@@ -171,15 +179,18 @@
                   Sözleşme
                 </a>
                 <a class="btn ghost sm" href="/services/{{ srv.id }}">Detayları Gör</a>
-                {% if page_user and (page_user.role_code == 'teknik_ekip' or page_user.role_id == 4) and page_user.role_id != 1 and (srv.durum or srv.status) == 'handover' and srv.teknik_user_id is none %}
+                {% if page_user and (page_user.role_code == 'teknik_ekip' or page_user.role_id == 4) and page_user.role_id != 1 and (srv.durum or srv.status) == 'kurulum' and srv.teknik_user_id is none %}
                 <form method="post" action="/services/{{ srv.id }}/claim" style="display: inline">
                   <button class="btn green sm" type="submit">Üzerime Al</button>
                 </form>
                 {% endif %}
                 {% if show_commercial_actions %}
-                <a class="btn ghost sm" href="/services/{{ srv.id }}#commercial-actions">Upgrade</a>
-                <a class="btn ghost sm" href="/services/{{ srv.id }}#commercial-actions">Downgrade</a>
-                <a class="btn ghost sm" href="/services/{{ srv.id }}#commercial-actions">İptal</a>
+                <a class="btn ghost sm green" href="/servisler/new?customer_id={{ c.id }}{% if srv.location_id is not none %}&amp;location_id={{ srv.location_id }}{% endif %}">Yeni Servis Ekle</a>
+                <span class="commercial-action-group" style="display:inline-flex;gap:6px;align-items:center;padding:2px 6px;border:1px solid rgba(128,128,128,.25);border-radius:8px">
+                  <a class="btn ghost sm" href="/services/{{ srv.id }}?mode=upgrade#commercial-actions">Upgrade</a>
+                  <a class="btn ghost sm" href="/services/{{ srv.id }}?mode=downgrade#commercial-actions">Downgrade</a>
+                  <a class="btn ghost sm" href="/services/{{ srv.id }}?mode=iptal#commercial-actions">İptal</a>
+                </span>
                 {% endif %}
               </div>
             </div>
@@ -214,8 +225,16 @@
                 {% endif %} {% if srv.durum or srv.status %}
                 <span class="badge blue">{{ srv.durum or srv.status }}</span>
                 {% endif %}
-                {% if (srv.durum or srv.status) == 'handover' and srv.teknik_user_id is none %}
-                <span class="badge warn">Handover kuyruğu</span>
+                {% if (srv.durum or srv.status) == 'kurulum' and srv.teknik_user_id is none %}
+                <span class="badge warn">Kurulum kuyruğu</span>
+                {% endif %}
+                {% if srv.assigned_ips %}
+                <span class="muted" style="font-size:0.8rem">
+                  Aktif IP:
+                  {% for ip in srv.assigned_ips %}{{ ip.address }} ({{ ip.label or ip.status }}){% if not loop.last %} · {% endif %}{% endfor %}
+                </span>
+                {% elif srv.assigned_ip %}
+                <span class="muted" style="font-size:0.8rem">Aktif IP: {{ srv.assigned_ip }} (in-use)</span>
                 {% endif %}
               </div>
               <div class="actions tree-actions">
@@ -227,15 +246,18 @@
                   Sözleşme
                 </a>
                 <a class="btn ghost sm" href="/services/{{ srv.id }}">Detayları Gör</a>
-                {% if page_user and (page_user.role_code == 'teknik_ekip' or page_user.role_id == 4) and page_user.role_id != 1 and (srv.durum or srv.status) == 'handover' and srv.teknik_user_id is none %}
+                {% if page_user and (page_user.role_code == 'teknik_ekip' or page_user.role_id == 4) and page_user.role_id != 1 and (srv.durum or srv.status) == 'kurulum' and srv.teknik_user_id is none %}
                 <form method="post" action="/services/{{ srv.id }}/claim" style="display: inline">
                   <button class="btn green sm" type="submit">Üzerime Al</button>
                 </form>
                 {% endif %}
                 {% if show_commercial_actions %}
-                <a class="btn ghost sm" href="/services/{{ srv.id }}#commercial-actions">Upgrade</a>
-                <a class="btn ghost sm" href="/services/{{ srv.id }}#commercial-actions">Downgrade</a>
-                <a class="btn ghost sm" href="/services/{{ srv.id }}#commercial-actions">İptal</a>
+                <a class="btn ghost sm green" href="/servisler/new?customer_id={{ c.id }}{% if srv.location_id is not none %}&amp;location_id={{ srv.location_id }}{% endif %}">Yeni Servis Ekle</a>
+                <span class="commercial-action-group" style="display:inline-flex;gap:6px;align-items:center;padding:2px 6px;border:1px solid rgba(128,128,128,.25);border-radius:8px">
+                  <a class="btn ghost sm" href="/services/{{ srv.id }}?mode=upgrade#commercial-actions">Upgrade</a>
+                  <a class="btn ghost sm" href="/services/{{ srv.id }}?mode=downgrade#commercial-actions">Downgrade</a>
+                  <a class="btn ghost sm" href="/services/{{ srv.id }}?mode=iptal#commercial-actions">İptal</a>
+                </span>
                 {% endif %}
               </div>
             </div>
@@ -259,8 +281,16 @@
             {% endif %} {% if srv.durum or srv.status %}
             <span class="badge blue">{{ srv.durum or srv.status }}</span>
             {% endif %}
-            {% if (srv.durum or srv.status) == 'handover' and srv.teknik_user_id is none %}
-            <span class="badge warn">Handover kuyruğu</span>
+            {% if (srv.durum or srv.status) == 'kurulum' and srv.teknik_user_id is none %}
+            <span class="badge warn">Kurulum kuyruğu</span>
+            {% endif %}
+            {% if srv.assigned_ips %}
+            <span class="muted" style="font-size:0.8rem">
+              Aktif IP:
+              {% for ip in srv.assigned_ips %}{{ ip.address }} ({{ ip.label or ip.status }}){% if not loop.last %} · {% endif %}{% endfor %}
+            </span>
+            {% elif srv.assigned_ip %}
+            <span class="muted" style="font-size:0.8rem">Aktif IP: {{ srv.assigned_ip }} (in-use)</span>
             {% endif %}
           </div>
           <div class="actions tree-actions">
@@ -272,15 +302,18 @@
               Sözleşme
             </a>
             <a class="btn ghost sm" href="/services/{{ srv.id }}">Detayları Gör</a>
-            {% if page_user and (page_user.role_code == 'teknik_ekip' or page_user.role_id == 4) and page_user.role_id != 1 and (srv.durum or srv.status) == 'handover' and srv.teknik_user_id is none %}
+            {% if page_user and (page_user.role_code == 'teknik_ekip' or page_user.role_id == 4) and page_user.role_id != 1 and (srv.durum or srv.status) == 'kurulum' and srv.teknik_user_id is none %}
             <form method="post" action="/services/{{ srv.id }}/claim" style="display: inline">
               <button class="btn green sm" type="submit">Üzerime Al</button>
             </form>
             {% endif %}
             {% if show_commercial_actions %}
-            <a class="btn ghost sm" href="/services/{{ srv.id }}#commercial-actions">Upgrade</a>
-            <a class="btn ghost sm" href="/services/{{ srv.id }}#commercial-actions">Downgrade</a>
-            <a class="btn ghost sm" href="/services/{{ srv.id }}#commercial-actions">İptal</a>
+            <a class="btn ghost sm green" href="/servisler/new?customer_id={{ c.id }}{% if srv.location_id is not none %}&amp;location_id={{ srv.location_id }}{% endif %}">Yeni Servis Ekle</a>
+            <span class="commercial-action-group" style="display:inline-flex;gap:6px;align-items:center;padding:2px 6px;border:1px solid rgba(128,128,128,.25);border-radius:8px">
+              <a class="btn ghost sm" href="/services/{{ srv.id }}?mode=upgrade#commercial-actions">Upgrade</a>
+              <a class="btn ghost sm" href="/services/{{ srv.id }}?mode=downgrade#commercial-actions">Downgrade</a>
+              <a class="btn ghost sm" href="/services/{{ srv.id }}?mode=iptal#commercial-actions">İptal</a>
+            </span>
             {% endif %}
           </div>
         </div>

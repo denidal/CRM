@@ -45,21 +45,67 @@ _TYPE_ALIASES: dict[str, str] = {
 }
 
 L1_CATALOG_RULES: dict[str, dict[str, str]] = {
-    "ME RS Internet": {"source": "tablo_1", "service_type": "metro", "billing": "Aylık", "suffix": "ME Internet Hizmeti"},
-    "ME IF Internet": {"source": "tablo_1", "service_type": "metro", "billing": "Aylık", "suffix": "ME Internet Hizmeti"},
-    "WIFI Internet": {"source": "tablo_1", "service_type": "wifi", "billing": "Aylık", "suffix": "WiFi Hizmeti"},
-    "P2P Kapasite": {"source": "tablo_1", "service_type": "p2p", "billing": "Aylık", "suffix": "P2P Kapasite Hizmeti"},
-    "MPLS VPN": {"source": "tablo_1", "service_type": "metro", "billing": "Aylık", "suffix": "MPLS VPN Hizmeti"},
-    "VPN": {"source": "tablo_1", "service_type": "metro", "billing": "Aylık", "suffix": "VPN Hizmeti"},
-    "DDOS": {"source": "tablo_1", "service_type": "metro", "billing": "Aylık", "suffix": "DDOS Koruma Hizmeti"},
-    "Sunucu Barındırma Hizmeti": {"source": "tablo_2", "service_type": "metro", "billing": "Aylık", "suffix": "Sunucu Barındırma Hizmeti"},
-    "IP Satınalma": {"source": "tablo_3", "service_type": "ip", "billing": "Tek Seferlik", "suffix": "IP"},
-    "IP Kiralama Hizmeti": {"source": "tablo_3", "service_type": "ip", "billing": "Aylık", "suffix": "IP"},
-    "Kurulum Aktivasyon": {"source": "one_time", "service_type": "metro", "billing": "Tek Seferlik", "suffix": ""},
+    "ME RS Internet Hizmeti": {
+        "source": "tablo_1", "service_type": "metro", "billing": "Aylık", "suffix": "ME Internet Hizmeti",
+        "requires_pop": "true", "full_form": "true", "default_selection": "100 Mbps",
+    },
+    "ME IF Internet Hizmeti": {
+        "source": "tablo_1", "service_type": "metro", "billing": "Aylık", "suffix": "ME Internet Hizmeti",
+        "requires_pop": "true", "requires_p2p_link": "true", "requires_b_ucu": "true", "full_form": "true",
+        "default_selection": "100 Mbps",
+    },
+    "WIFI Internet Hizmeti": {
+        "source": "tablo_1", "service_type": "wifi", "billing": "Aylık", "suffix": "WIFI Internet Hizmeti",
+        "requires_pop": "true", "full_form": "true", "default_selection": "150 Mbps",
+    },
+    "P2P Kapasite Hizmeti": {
+        "source": "tablo_1", "service_type": "p2p", "billing": "Aylık", "suffix": "P2P Kapasite Hizmeti",
+        "requires_pop": "true", "requires_b_ucu": "true", "requires_circuit_type": "true", "full_form": "true",
+        "default_selection": "100 Mbps",
+    },
+    "MPLS VPN Hizmeti": {
+        "source": "tablo_1", "service_type": "metro", "billing": "Aylık", "suffix": "MPLS VPN Hizmeti",
+        "default_selection": "250 Mbps",
+    },
+    "VPN Hizmeti": {
+        "source": "tablo_1", "service_type": "metro", "billing": "Aylık", "suffix": "VPN Hizmeti",
+        "default_selection": "250 Mbps",
+    },
+    "DDOS Hizmeti": {
+        "source": "tablo_1", "service_type": "metro", "billing": "Aylık", "suffix": "DDOS Hizmeti",
+        "default_selection": "300 Mbps",
+    },
+    "Sunucu Barındırma Hizmeti": {
+        "source": "tablo_2", "service_type": "metro", "billing": "Aylık", "suffix": "Sunucu Barındırma Hizmeti",
+        "default_selection": "8U",
+    },
+    "IP Satınalma": {
+        "source": "tablo_3", "service_type": "ip", "billing": "Tek Seferlik", "suffix": "IP",
+        "default_selection": "/26",
+    },
+    "IP Kiralama Hizmeti": {
+        "source": "tablo_3", "service_type": "ip", "billing": "Aylık", "suffix": "IP",
+        "default_selection": "/26",
+    },
+    "Kurulum Aktivasyon Hizmeti": {"source": "one_time", "service_type": "metro", "billing": "Tek Seferlik", "suffix": ""},
     "Fatura Altı İndirim": {"source": "one_time", "service_type": "metro", "billing": "Tek Seferlik", "suffix": ""},
     "Damga Vergisi": {"source": "one_time", "service_type": "metro", "billing": "Tek Seferlik", "suffix": ""},
     "Taahhüt İptal Bedeli": {"source": "one_time", "service_type": "metro", "billing": "Tek Seferlik", "suffix": ""},
-    "Donanım Satışı": {"source": "one_time", "service_type": "metro", "billing": "Tek Seferlik", "suffix": ""},
+    "Donanım satışı": {"source": "one_time", "service_type": "metro", "billing": "Tek Seferlik", "suffix": ""},
+}
+
+L1_NAME_ALIASES: dict[str, str] = {
+    "me rs internet": "ME RS Internet Hizmeti",
+    "me if internet": "ME IF Internet Hizmeti",
+    "wifi internet": "WIFI Internet Hizmeti",
+    "p2p kapasite": "P2P Kapasite Hizmeti",
+    "mpls vpn": "MPLS VPN Hizmeti",
+    "vpn": "VPN Hizmeti",
+    "ddos": "DDOS Hizmeti",
+    "kurulum aktivasyon": "Kurulum Aktivasyon Hizmeti",
+    "donanım satışı": "Donanım satışı",
+    "donanim satisi": "Donanım satışı",
+    "donanım satışı": "Donanım satışı",
 }
 
 
@@ -76,6 +122,9 @@ def get_l1_rule(l1_name: str | None) -> dict[str, str] | None:
     if clean in L1_CATALOG_RULES:
         return L1_CATALOG_RULES[clean]
     lower = clean.lower()
+    alias = L1_NAME_ALIASES.get(lower)
+    if alias:
+        return L1_CATALOG_RULES[alias]
     for key, rule in L1_CATALOG_RULES.items():
         if key.lower() == lower:
             return rule
@@ -90,6 +139,9 @@ def canonical_l1_name(l1_name: str | None) -> str:
     if clean in L1_CATALOG_RULES:
         return clean
     lower = clean.lower()
+    alias = L1_NAME_ALIASES.get(lower)
+    if alias:
+        return alias
     for key in L1_CATALOG_RULES:
         if key.lower() == lower:
             return key
@@ -302,3 +354,7 @@ def next_if_location_code(customer_code: str | None, existing_codes: set[str]) -
             if candidate not in existing_upper:
                 return candidate
     raise ValueError(f"{base} için IFxxxxA1-IFxxxxZ9 lokasyon kodu kapasitesi doldu.")
+
+
+def rule_flag(rule: dict[str, str] | None, key: str) -> bool:
+    return str((rule or {}).get(key) or "").strip().lower() in {"1", "true", "yes"}

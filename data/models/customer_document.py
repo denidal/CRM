@@ -17,6 +17,7 @@ REQUIRED_CUSTOMER_DOCS: list[tuple[str, str]] = [
     ("vergi_levhasi", "Vergi Levhası"),
     ("ticaret_sicil", "Ticari Sicil Gazetesi"),
     ("imza_beyannamesi", "İmza Beyannamesi"),
+    ("yetkili_kimlik", "Kimlik Fotokopisi"),
 ]
 
 SERVICE_DOC_TYPES: list[tuple[str, str]] = [
@@ -29,6 +30,7 @@ CUSTOMER_MASTER_DOC_TYPES: list[tuple[str, str]] = [
     ("msa", "MSA (Master Sözleşme)"),
     ("cerceve_sozlesmesi", "Çerçeve Sözleşmesi"),
     ("genel_sozlesme", "Genel Sözleşme"),
+    ("gonderilen_sozlesme", "Gönderilen Sözleşme"),
 ]
 
 MASTER_DOC_TYPE_KEYS: frozenset[str] = frozenset(

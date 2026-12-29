@@ -1,4 +1,6 @@
 {% extends "base.html" %} {% block content %}
+{% set fd = form_data or {} %}
+{% set staged = staged_files or {} %}
 <div class="page-head">
   <div>
     <h1>Yeni Müşteri</h1>
@@ -12,19 +14,24 @@
 <div id="client-file-error" class="error" style="display: none"></div>
 
 <form id="customer-create-form" method="post" action="/customers/new" enctype="multipart/form-data" class="panel" novalidate>
+  <input type="hidden" name="draft_id" value="{{ draft_id or '' }}" />
+
   <h2>Temel Bilgiler</h2>
   <div class="grid-2">
     <div class="field">
       <label>Müşteri / İşletme Adı *</label>
-      <input name="otel_adi" value="{{ (form_data or {}).get('otel_adi', '') }}" required />
+      <input name="otel_adi" value="{{ fd.get('otel_adi', '') }}" required />
     </div>
     <div class="field">
-      <label>Ünvan / Firma *</label>
-      <input name="firma_unvan" value="{{ (form_data or {}).get('firma_unvan', '') }}" required />
+      <label>Müşteri Unvanı *</label>
+      <input name="firma_unvan" value="{{ fd.get('firma_unvan', '') }}" required />
     </div>
     <div class="field">
-      <label>Müşteri No</label>
-      <input name="musteri_no" value="{{ (form_data or {}).get('musteri_no', '') }}" placeholder="IF0001" />
+      <label>Müşteri Kapsamı *</label>
+      <select name="is_international" id="is_international" required>
+        <option value="0" {% if fd.get('is_international', '0') not in ['1', 'true', 'yurtdisi', 'Yurtdışı'] %}selected{% endif %}>Ulusal</option>
+        <option value="1" {% if fd.get('is_international') in ['1', 'true', 'yurtdisi', 'Yurtdışı'] %}selected{% endif %}>Yurtdışı</option>
+      </select>
     </div>
   </div>
 
@@ -32,101 +39,177 @@
   <div class="grid-3">
     <div class="field">
       <label>Ad *</label>
-      <input name="yetkili_adi" value="{{ (form_data or {}).get('yetkili_adi', '') }}" required />
+      <input name="yetkili_adi" id="yetkili_adi" value="{{ fd.get('yetkili_adi', '') }}" required />
     </div>
     <div class="field">
       <label>Soyad *</label>
-      <input name="yetkili_soyadi" value="{{ (form_data or {}).get('yetkili_soyadi', '') }}" required />
+      <input name="yetkili_soyadi" id="yetkili_soyadi" value="{{ fd.get('yetkili_soyadi', '') }}" required />
     </div>
     <div class="field">
       <label>E-posta *</label>
-      <input name="irtibat_yetkili_email" type="email" value="{{ (form_data or {}).get('irtibat_yetkili_email', '') }}" required />
+      <input name="irtibat_yetkili_email" type="email" value="{{ fd.get('irtibat_yetkili_email', '') }}" required />
     </div>
     <div class="field">
       <label>Telefon *</label>
-      <input name="irtibat_yetkili_telefon" value="{{ (form_data or {}).get('irtibat_yetkili_telefon', '') }}" required />
+      <input name="irtibat_yetkili_telefon" value="{{ fd.get('irtibat_yetkili_telefon', '') }}" required />
     </div>
     <div class="field">
       <label>Abone E-posta</label>
-      <input name="abone_email" type="email" value="{{ (form_data or {}).get('abone_email', '') }}" />
+      <input name="abone_email" type="email" value="{{ fd.get('abone_email', '') }}" />
     </div>
     <div class="field">
       <label>Kurum Telefon</label>
-      <input name="tesis_telefon" value="{{ (form_data or {}).get('tesis_telefon', '') }}" />
+      <input name="tesis_telefon" value="{{ fd.get('tesis_telefon', '') }}" />
     </div>
     <div class="field">
-      <label>TCKN *</label>
-      <input name="tc_kimlik_no" maxlength="11" value="{{ (form_data or {}).get('tc_kimlik_no', '') }}" required />
+      <label>TCKN <span class="national-required">*</span></label>
+      <div style="display:flex;gap:8px;align-items:center">
+        <input name="tc_kimlik_no" id="tc_kimlik_no" maxlength="11" value="{{ fd.get('tc_kimlik_no', '') }}" />
+        <button type="button" class="btn ghost sm tckn-lookup-btn" data-tckn="tc_kimlik_no" data-ad="yetkili_adi" data-soyad="yetkili_soyadi">TCKN Sorgula</button>
+      </div>
+      <div class="muted tckn-lookup-status" style="font-size:0.8rem;margin-top:4px">
+        {% if tckn_lookup_configured %}TCKN sorgusu hazır.{% else %}TCKN sorgusu yapılandırılmadı; alanlar elle doldurulur.{% endif %}
+      </div>
     </div>
     <div class="field">
-      <label>Kimlik Seri No</label>
-      <input name="kimlik_seri_no" value="{{ (form_data or {}).get('kimlik_seri_no', '') }}" />
+      <label>Kimlik Tipi <span class="foreign-required" style="display:none">*</span></label>
+      <input name="abone_kimlik_tipi" value="{{ fd.get('abone_kimlik_tipi', '') }}" />
+    </div>
+    <div class="field">
+      <label>Kimlik Belge No <span class="foreign-required" style="display:none">*</span></label>
+      <input name="kimlik_seri_no" value="{{ fd.get('kimlik_seri_no', '') }}" />
     </div>
     <div class="field">
       <label>Müşteri Tipi (BTK)</label>
       <select name="musteri_tipi">
         <option value="">—</option>
         {% for t, label in musteri_tipleri %}
-        <option value="{{ t }}" {% if (form_data or {}).get('musteri_tipi') == t %}selected{% endif %}>{{ t }} — {{ label }}</option>
+        <option value="{{ t }}" {% if fd.get('musteri_tipi') == t %}selected{% endif %}>{{ t }} — {{ label }}</option>
         {% endfor %}
       </select>
     </div>
   </div>
 
-  <div class="section-title">Vergi</div>
+  <div class="section-title">Şirket ve Faturalama</div>
   <div class="grid-2">
     <div class="field">
-      <label>Vergi Dairesi</label>
-      <input name="vergi_dairesi" value="{{ (form_data or {}).get('vergi_dairesi', '') }}" />
+      <label>Vergi Dairesi <span class="national-required">*</span></label>
+      <input name="vergi_dairesi" id="vergi_dairesi" value="{{ fd.get('vergi_dairesi', '') }}" />
     </div>
     <div class="field">
-      <label>Vergi No *</label>
-      <input name="vergi_no" value="{{ (form_data or {}).get('vergi_no', '') }}" required />
+      <label>Vergi No <span class="national-required">*</span></label>
+      <input name="vergi_no" id="vergi_no" value="{{ fd.get('vergi_no', '') }}" />
+    </div>
+    <div class="field">
+      <label>Faturalama Para Birimi *</label>
+      <input name="faturalama_para_birimi" value="{{ fd.get('faturalama_para_birimi', 'TL') }}" required />
+    </div>
+    <div class="field">
+      <label>Ödeme Vade Süresi *</label>
+      <input name="odeme_vade_suresi" value="{{ fd.get('odeme_vade_suresi', '') }}" placeholder="30 gün" required />
     </div>
   </div>
+  <div class="field">
+    <label>Faturalama Adresi *</label>
+    <textarea name="faturalama_adresi" rows="2" required>{{ fd.get('faturalama_adresi', '') }}</textarea>
+  </div>
+
+  {% macro contact_block(prefix, title, extra_date) %}
+  <div class="section-title">{{ title }}</div>
+  <div class="grid-3">
+    <div class="field">
+      <label>Uyruk *</label>
+      <select name="{{ prefix }}_yabanci" class="contact-scope" data-prefix="{{ prefix }}" required>
+        <option value="0" {% if fd.get(prefix ~ '_yabanci', '0') not in ['1', 'true'] %}selected{% endif %}>Ulusal</option>
+        <option value="1" {% if fd.get(prefix ~ '_yabanci') in ['1', 'true'] %}selected{% endif %}>Yabancı</option>
+      </select>
+    </div>
+    <div class="field">
+      <label>Ad Soyad *</label>
+      <input name="{{ prefix }}_ad_soyad" id="{{ prefix }}_ad_soyad" value="{{ fd.get(prefix ~ '_ad_soyad', '') }}" required />
+    </div>
+    <div class="field">
+      <label>T.C. Kimlik No / Yabancı Kimlik No</label>
+      <div style="display:flex;gap:8px;align-items:center">
+        <input name="{{ prefix }}_kimlik_no" id="{{ prefix }}_kimlik_no" value="{{ fd.get(prefix ~ '_kimlik_no', '') }}" />
+        <button type="button" class="btn ghost sm tckn-lookup-btn" data-tckn="{{ prefix }}_kimlik_no" data-full="{{ prefix }}_ad_soyad" data-dogum="{{ prefix }}_dogum_tarihi">TCKN Sorgula</button>
+      </div>
+    </div>
+    <div class="field">
+      <label>Kimlik Tipi</label>
+      <input name="{{ prefix }}_kimlik_tipi" id="{{ prefix }}_kimlik_tipi" value="{{ fd.get(prefix ~ '_kimlik_tipi', '') }}" />
+    </div>
+    <div class="field">
+      <label>Kimlik Belge No</label>
+      <input name="{{ prefix }}_kimlik_belge_no" id="{{ prefix }}_kimlik_belge_no" value="{{ fd.get(prefix ~ '_kimlik_belge_no', '') }}" />
+    </div>
+    <div class="field">
+      <label>Doğum Tarihi *</label>
+      <input type="date" name="{{ prefix }}_dogum_tarihi" id="{{ prefix }}_dogum_tarihi" value="{{ fd.get(prefix ~ '_dogum_tarihi', '') }}" required />
+    </div>
+    <div class="field">
+      <label>E-posta *</label>
+      <input type="email" name="{{ prefix }}_email" value="{{ fd.get(prefix ~ '_email', '') }}" required />
+    </div>
+    <div class="field">
+      <label>Telefon *</label>
+      <input name="{{ prefix }}_telefon" value="{{ fd.get(prefix ~ '_telefon', '') }}" required />
+    </div>
+    {% if extra_date %}
+    <div class="field">
+      <label>Evrak Geçerlilik Tarihi *</label>
+      <input type="date" name="imza_evrak_gecerlilik_tarihi" value="{{ fd.get('imza_evrak_gecerlilik_tarihi', '') }}" required />
+    </div>
+    {% endif %}
+  </div>
+  {% endmacro %}
+
+  {{ contact_block("finans", "Varsayılan Finans Kontak", false) }}
+  {{ contact_block("teknik", "Varsayılan Teknik Kontak", false) }}
+  {{ contact_block("imza", "İmza Sirküleri Yetkilisi", true) }}
 
   <div class="section-title">Adres / Lokasyon Bilgileri</div>
   <div class="grid-3">
     <div class="field">
       <label>Etiket</label>
-      <input name="addr_label" value="{{ (form_data or {}).get('addr_label', 'Ana Adres') }}" />
+      <input name="addr_label" value="{{ fd.get('addr_label', 'Ana Adres') }}" />
     </div>
     <div class="field">
       <label>İl *</label>
-      <input name="il" value="{{ (form_data or {}).get('il', '') }}" required />
+      <input name="il" value="{{ fd.get('il', '') }}" required />
     </div>
     <div class="field">
       <label>İlçe *</label>
-      <input name="ilce" value="{{ (form_data or {}).get('ilce', '') }}" required />
+      <input name="ilce" value="{{ fd.get('ilce', '') }}" required />
     </div>
     <div class="field">
       <label>Mahalle</label>
-      <input name="addr_mahalle" value="{{ (form_data or {}).get('addr_mahalle', '') }}" />
+      <input name="addr_mahalle" value="{{ fd.get('addr_mahalle', '') }}" />
     </div>
     <div class="field">
       <label>Sokak / Cadde</label>
-      <input name="addr_sokak_cadde" value="{{ (form_data or {}).get('addr_sokak_cadde', '') }}" />
+      <input name="addr_sokak_cadde" value="{{ fd.get('addr_sokak_cadde', '') }}" />
     </div>
     <div class="field">
       <label>Dış Kapı</label>
-      <input name="addr_dis_kapi_no" value="{{ (form_data or {}).get('addr_dis_kapi_no', '') }}" />
+      <input name="addr_dis_kapi_no" value="{{ fd.get('addr_dis_kapi_no', '') }}" />
     </div>
     <div class="field">
       <label>İç Kapı</label>
-      <input name="addr_ic_kapi_no" value="{{ (form_data or {}).get('addr_ic_kapi_no', '') }}" />
+      <input name="addr_ic_kapi_no" value="{{ fd.get('addr_ic_kapi_no', '') }}" />
     </div>
     <div class="field">
       <label>Adres Kodu</label>
-      <input name="addr_adres_kodu" value="{{ (form_data or {}).get('addr_adres_kodu', '') }}" />
+      <input name="addr_adres_kodu" value="{{ fd.get('addr_adres_kodu', '') }}" />
     </div>
     <div class="field">
       <label>Posta Kodu</label>
-      <input name="addr_posta_kodu" value="{{ (form_data or {}).get('addr_posta_kodu', '') }}" />
+      <input name="addr_posta_kodu" value="{{ fd.get('addr_posta_kodu', '') }}" />
     </div>
   </div>
   <div class="field">
     <label>Açık Adres *</label>
-    <textarea name="otel_adres" rows="2" required>{{ (form_data or {}).get('otel_adres', '') }}</textarea>
+    <textarea name="otel_adres" rows="2" required>{{ fd.get('otel_adres', '') }}</textarea>
   </div>
 
   <div class="section-title">Zorunlu Şirket Belgeleri</div>
@@ -134,7 +217,8 @@
     {% set doc_inputs = [
       ("vergi_levhasi", "Vergi Levhası"),
       ("ticaret_sicil", "Ticari Sicil Gazetesi"),
-      ("imza_beyannamesi", "İmza Beyannamesi")
+      ("imza_beyannamesi", "İmza Beyannamesi"),
+      ("yetkili_kimlik", "Kimlik Fotokopisi")
     ] %}
     {% for field_name, field_label in doc_inputs %}
     <div class="field">
@@ -144,11 +228,16 @@
         type="file"
         name="{{ field_name }}"
         data-doc-label="{{ field_label }}"
+        data-staged="{{ staged.get(field_name, '') }}"
         accept=".pdf,.jpg,.jpeg,.png,application/pdf,image/jpeg,image/png"
-        required
+        {% if not staged.get(field_name) %}required{% endif %}
       />
       <div id="preview-{{ field_name }}" class="muted" style="font-size: 0.82rem; margin-top: 4px">
+        {% if staged.get(field_name) %}
+        Korunan dosya: {{ staged.get(field_name) }}
+        {% else %}
         Dosya seçilmedi (PDF, JPG, PNG)
+        {% endif %}
       </div>
     </div>
     {% endfor %}
@@ -170,9 +259,10 @@
 
     form.enctype = "multipart/form-data";
     form.setAttribute("enctype", "multipart/form-data");
+    if (window.crmBindFileDraft) window.crmBindFileDraft(form, { scope: "customer-create" });
 
     const textFields = Array.from(form.querySelectorAll("input, select, textarea")).filter(
-      (el) => el.name && el.type !== "file" && el.type !== "submit" && el.type !== "button"
+      (el) => el.name && el.type !== "file" && el.type !== "submit" && el.type !== "button" && el.type !== "hidden"
     );
     const fileInputs = Array.from(form.querySelectorAll('input[type="file"]'));
 
@@ -199,23 +289,21 @@
       const previewEl = document.getElementById(`preview-${input.name}`);
       const files = input.files;
       if (!previewEl) return;
-
       if (!files || files.length === 0) {
-        previewEl.textContent = "Dosya seçilmedi (PDF, JPG, PNG)";
+        previewEl.textContent = input.dataset.staged
+          ? `Korunan dosya: ${input.dataset.staged}`
+          : "Dosya seçilmedi (PDF, JPG, PNG)";
         previewEl.classList.remove("error");
         return;
       }
-
       const file = files[0];
       const lowerName = (file.name || "").toLowerCase();
       const hasValidExt = ALLOWED_EXTS.some((ext) => lowerName.endsWith(ext));
       const mimeInfo = file.type || "bilinmeyen tür";
-
       if (!hasValidExt) {
         previewEl.textContent = `Desteklenmeyen uzantı: ${file.name} (${formatBytes(file.size)})`;
         return;
       }
-
       previewEl.textContent = `Seçildi: ${file.name} · ${formatBytes(file.size)} · ${mimeInfo}`;
     }
 
@@ -224,10 +312,12 @@
       for (const input of fileInputs) {
         const label = input.dataset.docLabel || input.name;
         const files = input.files;
-        if (!files || files.length === 0 || !files[0].name) {
+        const stagedName = input.dataset.staged || "";
+        if ((!files || files.length === 0 || !files[0].name) && !stagedName) {
           missingOrInvalid.push(`${label} dosyası seçilmelidir.`);
           continue;
         }
+        if (!files || files.length === 0) continue;
         const file = files[0];
         const lowerName = (file.name || "").toLowerCase();
         const hasValidExt = ALLOWED_EXTS.some((ext) => lowerName.endsWith(ext));
@@ -242,12 +332,8 @@
 
     function saveDraft() {
       const snapshot = {};
-      for (const el of textFields) {
-        snapshot[el.name] = el.value;
-      }
-      try {
-        sessionStorage.setItem(STORAGE_KEY, JSON.stringify(snapshot));
-      } catch (_) {}
+      for (const el of textFields) snapshot[el.name] = el.value;
+      try { sessionStorage.setItem(STORAGE_KEY, JSON.stringify(snapshot)); } catch (_) {}
     }
 
     function restoreDraft() {
@@ -256,33 +342,98 @@
         if (!raw) return;
         const snapshot = JSON.parse(raw);
         for (const el of textFields) {
-          if (Object.prototype.hasOwnProperty.call(snapshot, el.name)) {
-            const savedVal = snapshot[el.name];
-            if (!el.value && savedVal) {
-              el.value = savedVal;
-            }
+          if (Object.prototype.hasOwnProperty.call(snapshot, el.name) && !el.value && snapshot[el.name]) {
+            el.value = snapshot[el.name];
           }
         }
       } catch (_) {}
     }
 
-    window.clearSavedCustomerDraft = function () {
+    function syncScopeRules() {
+      const international = (document.getElementById("is_international") || {}).value === "1";
+      document.querySelectorAll(".national-required").forEach((el) => {
+        el.style.display = international ? "none" : "";
+      });
+      document.querySelectorAll(".foreign-required").forEach((el) => {
+        el.style.display = international ? "" : "none";
+      });
+      const tckn = document.getElementById("tc_kimlik_no");
+      const vergiDairesi = document.getElementById("vergi_dairesi");
+      const vergiNo = document.getElementById("vergi_no");
+      if (tckn) tckn.required = !international;
+      if (vergiDairesi) vergiDairesi.required = !international;
+      if (vergiNo) vergiNo.required = !international;
+      document.querySelectorAll(".contact-scope").forEach((sel) => {
+        const prefix = sel.dataset.prefix;
+        const foreign = sel.value === "1";
+        const kimlik = document.getElementById(prefix + "_kimlik_no");
+        const tip = document.getElementById(prefix + "_kimlik_tipi");
+        const belge = document.getElementById(prefix + "_kimlik_belge_no");
+        if (kimlik) kimlik.required = !foreign;
+        if (tip) tip.required = foreign;
+        if (belge) belge.required = foreign;
+      });
+    }
+
+    async function lookupTckn(button) {
+      const tcknEl = document.getElementById(button.dataset.tckn);
+      const status = button.parentElement.parentElement.querySelector(".tckn-lookup-status")
+        || form.querySelector(".tckn-lookup-status");
+      if (!tcknEl) return;
       try {
-        sessionStorage.removeItem(STORAGE_KEY);
-      } catch (_) {}
+        const res = await fetch("/api/customers/tckn-lookup?tckn=" + encodeURIComponent(tcknEl.value || ""), {
+          credentials: "same-origin",
+        });
+        const payload = await res.json();
+        const data = payload.data || {};
+        if (status) status.textContent = data.message || "TCKN sorgusu tamamlandı.";
+        if (!data.ok) return;
+        if (button.dataset.ad && data.ad) {
+          const ad = document.getElementById(button.dataset.ad);
+          if (ad && !ad.value) ad.value = data.ad;
+        }
+        if (button.dataset.soyad && data.soyad) {
+          const soyad = document.getElementById(button.dataset.soyad);
+          if (soyad && !soyad.value) soyad.value = data.soyad;
+        }
+        if (button.dataset.full) {
+          const full = document.getElementById(button.dataset.full);
+          const combined = data.ad_soyad || [data.ad, data.soyad].filter(Boolean).join(" ");
+          if (full && !full.value && combined) full.value = combined;
+        }
+        if (button.dataset.dogum && data.dogum_tarihi) {
+          const dogum = document.getElementById(button.dataset.dogum);
+          if (dogum && !dogum.value) dogum.value = String(data.dogum_tarihi).slice(0, 10);
+        }
+      } catch (_) {
+        if (status) status.textContent = "TCKN sorgusu şu anda kullanılamıyor.";
+      }
+    }
+
+    window.clearSavedCustomerDraft = function () {
+      try { sessionStorage.removeItem(STORAGE_KEY); } catch (_) {}
+      if (window.crmClearFileDraft) window.crmClearFileDraft();
       form.reset();
       showFileError("");
       for (const input of fileInputs) {
+        input.dataset.staged = "";
+        input.required = true;
         updateFilePreview(input);
       }
+      syncScopeRules();
     };
 
     restoreDraft();
+    syncScopeRules();
 
     for (const el of textFields) {
       el.addEventListener("input", saveDraft);
       el.addEventListener("change", saveDraft);
     }
+    const scopeSel = document.getElementById("is_international");
+    if (scopeSel) scopeSel.addEventListener("change", syncScopeRules);
+    document.querySelectorAll(".contact-scope").forEach((sel) => sel.addEventListener("change", syncScopeRules));
+    document.querySelectorAll(".tckn-lookup-btn").forEach((btn) => btn.addEventListener("click", () => lookupTckn(btn)));
 
     for (const input of fileInputs) {
       updateFilePreview(input);
@@ -300,12 +451,11 @@
         showFileError(fileErrors.join(" "));
         return;
       }
-
+      syncScopeRules();
       if (!form.reportValidity()) {
         event.preventDefault();
         return;
       }
-
       showFileError("");
       saveDraft();
     });

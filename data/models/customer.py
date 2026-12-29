@@ -7,10 +7,10 @@ POP / RADIUS / hat live on ServiceSale, not here.
 
 from __future__ import annotations
 
-from datetime import datetime
+from datetime import date, datetime
 from typing import TYPE_CHECKING, Optional
 
-from sqlalchemy import DateTime, Integer, String, Text, func
+from sqlalchemy import Boolean, Date, DateTime, Integer, String, Text, func
 from sqlalchemy.orm import Mapped, mapped_column, relationship
 
 from data.config.db import Base
@@ -24,9 +24,11 @@ class Customer(Base):
     __tablename__ = "customers"
 
     id: Mapped[int] = mapped_column(Integer, primary_key=True, autoincrement=True)
-    musteri_no: Mapped[Optional[str]] = mapped_column(String(50), nullable=True)
+    musteri_no: Mapped[Optional[str]] = mapped_column(String(50), nullable=True, unique=True, index=True)
     otel_adi: Mapped[str] = mapped_column(String(255), nullable=False)
+    otel_adi_key: Mapped[Optional[str]] = mapped_column(String(280), nullable=True, unique=True, index=True)
     firma_unvan: Mapped[Optional[str]] = mapped_column(String(255), nullable=True)
+    is_international: Mapped[bool] = mapped_column(Boolean, nullable=False, default=False, server_default="false")
     # Legacy single-address mirror of primary CustomerAddress (do not treat as POP)
     otel_adres: Mapped[Optional[str]] = mapped_column(Text, nullable=True)
 
@@ -57,6 +59,41 @@ class Customer(Base):
 
     vergi_dairesi: Mapped[Optional[str]] = mapped_column(String(150), nullable=True)
     vergi_no: Mapped[Optional[str]] = mapped_column(String(50), nullable=True)
+    faturalama_adresi: Mapped[Optional[str]] = mapped_column(Text, nullable=True)
+    faturalama_para_birimi: Mapped[Optional[str]] = mapped_column(String(10), nullable=True, default="TL")
+    odeme_vade_suresi: Mapped[Optional[str]] = mapped_column(String(50), nullable=True)
+
+    finans_ad_soyad: Mapped[Optional[str]] = mapped_column(String(255), nullable=True)
+    finans_kimlik_no: Mapped[Optional[str]] = mapped_column(String(20), nullable=True)
+    finans_kimlik_tipi: Mapped[Optional[str]] = mapped_column(String(50), nullable=True)
+    finans_kimlik_belge_no: Mapped[Optional[str]] = mapped_column(String(50), nullable=True)
+    finans_dogum_tarihi: Mapped[Optional[date]] = mapped_column(Date, nullable=True)
+    finans_email: Mapped[Optional[str]] = mapped_column(String(255), nullable=True)
+    finans_telefon: Mapped[Optional[str]] = mapped_column(String(20), nullable=True)
+    finans_yabanci: Mapped[bool] = mapped_column(Boolean, nullable=False, default=False, server_default="false")
+
+    teknik_ad_soyad: Mapped[Optional[str]] = mapped_column(String(255), nullable=True)
+    teknik_kimlik_no: Mapped[Optional[str]] = mapped_column(String(20), nullable=True)
+    teknik_kimlik_tipi: Mapped[Optional[str]] = mapped_column(String(50), nullable=True)
+    teknik_kimlik_belge_no: Mapped[Optional[str]] = mapped_column(String(50), nullable=True)
+    teknik_dogum_tarihi: Mapped[Optional[date]] = mapped_column(Date, nullable=True)
+    teknik_email: Mapped[Optional[str]] = mapped_column(String(255), nullable=True)
+    teknik_telefon: Mapped[Optional[str]] = mapped_column(String(20), nullable=True)
+    teknik_yabanci: Mapped[bool] = mapped_column(Boolean, nullable=False, default=False, server_default="false")
+
+    imza_ad_soyad: Mapped[Optional[str]] = mapped_column(String(255), nullable=True)
+    imza_kimlik_no: Mapped[Optional[str]] = mapped_column(String(20), nullable=True)
+    imza_kimlik_tipi: Mapped[Optional[str]] = mapped_column(String(50), nullable=True)
+    imza_kimlik_belge_no: Mapped[Optional[str]] = mapped_column(String(50), nullable=True)
+    imza_dogum_tarihi: Mapped[Optional[date]] = mapped_column(Date, nullable=True)
+    imza_email: Mapped[Optional[str]] = mapped_column(String(255), nullable=True)
+    imza_telefon: Mapped[Optional[str]] = mapped_column(String(20), nullable=True)
+    imza_yabanci: Mapped[bool] = mapped_column(Boolean, nullable=False, default=False, server_default="false")
+    imza_evrak_gecerlilik_tarihi: Mapped[Optional[date]] = mapped_column(Date, nullable=True)
+
+    gonderilen_sozlesme_adi: Mapped[Optional[str]] = mapped_column(String(255), nullable=True)
+    gonderilen_sozlesme_tarihi: Mapped[Optional[date]] = mapped_column(Date, nullable=True)
+    gonderilen_sozlesme_notu: Mapped[Optional[str]] = mapped_column(Text, nullable=True)
 
     # Legacy — ignored by UI; technical fields belong on ServiceSale
     pop_id: Mapped[Optional[int]] = mapped_column(Integer, nullable=True)

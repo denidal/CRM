@@ -24,11 +24,14 @@ class AddServiceBody(BaseModel):
     sozlesme_suresi: Optional[str] = None
     sozlesme_tarihi: Optional[str] = None
     sozlesme_baslangic_tarihi: Optional[str] = None
-    sozlesme_bitis_tarihi: Optional[str] = None
     sozlesme_no: Optional[str] = None
+    siparis_formu_no: Optional[str] = None
     pop_id: Optional[int] = None
     radius_username: Optional[str] = None
     hat_no: Optional[str] = None
+    tedarikci_devre_no: Optional[str] = None
+    ip_source: Optional[str] = None
+    ip_pool_id: Optional[int] = None
     hizmet_tipi: Optional[str] = None
 
 
@@ -65,14 +68,14 @@ def _sale_dict(s) -> dict[str, Any]:
         "pop_kodu": s.pop_kodu,
         "radius_username": s.radius_username,
         "hat_no": s.hat_no,
+        "tedarikci_devre_no": getattr(s, "tedarikci_devre_no", None),
         "paket_adi": s.paket_adi,
         "internet_hiz": s.internet_hiz,
         "fiyat": float(s.fiyat) if s.fiyat is not None else None,
         "para_birimi": s.para_birimi,
         "sozlesme_no": s.sozlesme_no,
-        "sozlesme_bitis_tarihi": (
-            s.sozlesme_bitis_tarihi.isoformat() if s.sozlesme_bitis_tarihi else None
-        ),
+        "siparis_formu_no": getattr(s, "siparis_formu_no", None),
+        "ip_source": getattr(s, "ip_source", None),
         "hizmet_tipi": s.hizmet_tipi,
     }
 
@@ -91,10 +94,10 @@ def add_service(body: AddServiceBody, request: Request, db: Session = Depends(ge
 
 @router.patch("/services/{service_id}")
 def update_service(service_id: int, body: AddServiceBody, request: Request, db: Session = Depends(get_db)):
-    from system.auth.rbac import assert_service_mutate, session_user
+    from system.auth.rbac import assert_service_edit, session_user
 
     svc = ServiceSaleService(db)
-    assert_service_mutate(db, session_user(request), svc.get(service_id))
+    assert_service_edit(db, session_user(request), svc.get(service_id))
     try:
         sale = svc.update_service(service_id, body.model_dump(exclude_unset=True))
         return {"success": True, "service": _sale_dict(sale)}
@@ -104,10 +107,10 @@ def update_service(service_id: int, body: AddServiceBody, request: Request, db: 
 
 @router.post("/services/{service_id}/attach")
 def attach_tech(service_id: int, body: AttachBody, request: Request, db: Session = Depends(get_db)):
-    from system.auth.rbac import assert_service_mutate, session_user
+    from system.auth.rbac import assert_service_edit, session_user
 
     svc = ServiceSaleService(db)
-    assert_service_mutate(db, session_user(request), svc.get(service_id))
+    assert_service_edit(db, session_user(request), svc.get(service_id))
     try:
         fields = body.model_dump(exclude_unset=True)
         if "pop_id" in fields:
@@ -124,17 +127,17 @@ def attach_tech(service_id: int, body: AttachBody, request: Request, db: Session
 
 @router.post("/services/{service_id}/claim")
 def claim_service(service_id: int, request: Request, db: Session = Depends(get_db)):
-    from system.auth.rbac import claim_handover_service, session_user
+    from system.auth.rbac import claim_kurulum_service, session_user
 
-    sale = claim_handover_service(db, session_user(request), service_id)
+    sale = claim_kurulum_service(db, session_user(request), service_id)
     return {"success": True, "service": _sale_dict(sale)}
 
 
 @router.post("/services/{service_id}/assign")
 def assign_service(service_id: int, request: Request, teknik_user_id: int, db: Session = Depends(get_db)):
-    from system.auth.rbac import assign_handover_service, session_user
+    from system.auth.rbac import assign_kurulum_service, session_user
 
-    sale = assign_handover_service(db, session_user(request), service_id, teknik_user_id)
+    sale = assign_kurulum_service(db, session_user(request), service_id, teknik_user_id)
     return {"success": True, "service": _sale_dict(sale)}
 
 

@@ -2,10 +2,12 @@ from __future__ import annotations
 
 import re
 import uuid
+from datetime import date, datetime
 from pathlib import Path
 from typing import Any
 
 from sqlalchemy import select
+from sqlalchemy.exc import IntegrityError
 from sqlalchemy.orm import Session
 
 from data.models.customer import Customer
@@ -13,6 +15,12 @@ from data.models.customer_address import CustomerAddress
 from data.models.customer_document import CustomerDocument, REQUIRED_CUSTOMER_DOCS
 from data.models.service_sale import ServiceLocation
 from data.repositories.customer_repo import CustomerRepository
+from system.domain.customer_identity import (
+    DuplicateCustomerNameError,
+    collapse_customer_name,
+    is_international_flag,
+    normalize_customer_name,
+)
 from system.domain.service_hierarchy import (
     assert_if_customer_code,
     assert_if_location_code,
@@ -39,17 +47,49 @@ ADDRESS_FIELDS = {
 
 REQUIRED_FAZ0_FIELDS: list[tuple[str, str]] = [
     ("otel_adi", "Müşteri / İşletme Adı"),
-    ("firma_unvan", "Firma Ünvanı"),
+    ("firma_unvan", "Müşteri Unvanı"),
     ("yetkili_adi", "Yetkili Adı"),
     ("yetkili_soyadi", "Yetkili Soyadı"),
-    ("tc_kimlik_no", "TC Kimlik No"),
-    ("vergi_no", "Vergi No"),
     ("irtibat_yetkili_telefon", "İrtibat Telefonu"),
     ("irtibat_yetkili_email", "İrtibat E-posta"),
     ("il", "İl"),
     ("ilce", "İlçe"),
     ("otel_adres", "Açık Adres"),
+    ("faturalama_adresi", "Faturalama Adresi"),
+    ("faturalama_para_birimi", "Faturalama Para Birimi"),
+    ("odeme_vade_suresi", "Ödeme Vade Süresi"),
 ]
+
+CONTACT_BLOCKS: list[tuple[str, str, bool]] = [
+    ("finans", "Varsayılan Finans Kontak", False),
+    ("teknik", "Varsayılan Teknik Kontak", False),
+    ("imza", "İmza Sirküleri Yetkilisi", True),
+]
+
+DATE_FIELDS = {
+    "finans_dogum_tarihi",
+    "teknik_dogum_tarihi",
+    "imza_dogum_tarihi",
+    "imza_evrak_gecerlilik_tarihi",
+    "gonderilen_sozlesme_tarihi",
+}
+
+BOOL_FIELDS = {
+    "is_international",
+    "finans_yabanci",
+    "teknik_yabanci",
+    "imza_yabanci",
+}
+
+CARD_TRIGGER_FIELDS = {
+    "is_international",
+    "faturalama_adresi",
+    "faturalama_para_birimi",
+    "odeme_vade_suresi",
+    "finans_ad_soyad",
+    "teknik_ad_soyad",
+    "imza_ad_soyad",
+}
 
 
 def _format_phone(value: str | None) -> str | None:
@@ -71,11 +111,30 @@ def _title_case(value: str | None) -> str | None:
     return " ".join(w[:1].upper() + w[1:].lower() for w in value.split())
 
 
+def _parse_date(value: Any) -> date | None:
+    if value in (None, ""):
+        return None
+    if isinstance(value, datetime):
+        return value.date()
+    if isinstance(value, date):
+        return value
+    raw = str(value).strip()
+    if not raw:
+        return None
+    return date.fromisoformat(raw[:10])
+
+
+def _as_bool(value: Any) -> bool:
+    return is_international_flag(value) if not isinstance(value, bool) else value
+
+
 class CustomerService:
     IDENTITY_FIELDS = {
         "musteri_no",
         "otel_adi",
+        "otel_adi_key",
         "firma_unvan",
+        "is_international",
         "otel_adres",
         "il",
         "ilce",
@@ -100,6 +159,37 @@ class CustomerService:
         "abone_kimlik_aidiyeti",
         "vergi_dairesi",
         "vergi_no",
+        "faturalama_adresi",
+        "faturalama_para_birimi",
+        "odeme_vade_suresi",
+        "finans_ad_soyad",
+        "finans_kimlik_no",
+        "finans_kimlik_tipi",
+        "finans_kimlik_belge_no",
+        "finans_dogum_tarihi",
+        "finans_email",
+        "finans_telefon",
+        "finans_yabanci",
+        "teknik_ad_soyad",
+        "teknik_kimlik_no",
+        "teknik_kimlik_tipi",
+        "teknik_kimlik_belge_no",
+        "teknik_dogum_tarihi",
+        "teknik_email",
+        "teknik_telefon",
+        "teknik_yabanci",
+        "imza_ad_soyad",
+        "imza_kimlik_no",
+        "imza_kimlik_tipi",
+        "imza_kimlik_belge_no",
+        "imza_dogum_tarihi",
+        "imza_email",
+        "imza_telefon",
+        "imza_yabanci",
+        "imza_evrak_gecerlilik_tarihi",
+        "gonderilen_sozlesme_adi",
+        "gonderilen_sozlesme_tarihi",
+        "gonderilen_sozlesme_notu",
         "durum",
     }
 
@@ -117,22 +207,49 @@ class CustomerService:
     def _normalize(self, payload: dict[str, Any]) -> dict[str, Any]:
         data = {k: v for k, v in payload.items() if k in self.IDENTITY_FIELDS}
         if "otel_adi" in data:
-            data["otel_adi"] = _title_case(data["otel_adi"])
+            data["otel_adi"] = collapse_customer_name(_title_case(data["otel_adi"]) or "")
+            data["otel_adi_key"] = normalize_customer_name(data["otel_adi"])
         if "firma_unvan" in data:
             data["firma_unvan"] = _title_case(data["firma_unvan"])
         for name_field in ("yetkili_adi", "yetkili_soyadi", "yetkili_kisi"):
             if name_field in data:
                 data[name_field] = _title_case(data[name_field])
-        for phone in ("irtibat_yetkili_telefon", "tesis_telefon"):
+        for phone in (
+            "irtibat_yetkili_telefon",
+            "tesis_telefon",
+            "finans_telefon",
+            "teknik_telefon",
+            "imza_telefon",
+        ):
             if phone in data:
                 data[phone] = _format_phone(data[phone])
-        for email in ("irtibat_yetkili_email", "abone_email"):
+        for email in (
+            "irtibat_yetkili_email",
+            "abone_email",
+            "finans_email",
+            "teknik_email",
+            "imza_email",
+        ):
             if email in data:
                 data[email] = _format_email(data[email])
         if "tc_kimlik_no" in data and data["tc_kimlik_no"]:
             data["tc_kimlik_no"] = re.sub(r"\D", "", str(data["tc_kimlik_no"]))[:11]
+        for kimlik in ("finans_kimlik_no", "teknik_kimlik_no", "imza_kimlik_no"):
+            if kimlik in data and data[kimlik]:
+                raw = str(data[kimlik]).strip()
+                digits = re.sub(r"\D", "", raw)
+                data[kimlik] = digits[:11] if digits and len(digits) >= 11 else raw
         if "vergi_no" in data and data["vergi_no"]:
             data["vergi_no"] = re.sub(r"\D", "", str(data["vergi_no"]))
+        if "faturalama_para_birimi" in data:
+            currency = str(data.get("faturalama_para_birimi") or "TL").strip().upper() or "TL"
+            data["faturalama_para_birimi"] = currency[:10]
+        for field in DATE_FIELDS:
+            if field in data:
+                data[field] = _parse_date(data[field])
+        for field in BOOL_FIELDS:
+            if field in data:
+                data[field] = _as_bool(data[field])
         return data
 
     def _normalize_address(self, payload: dict[str, Any]) -> dict[str, Any]:
@@ -143,16 +260,73 @@ class CustomerService:
             data["is_primary"] = bool(data["is_primary"])
         return data
 
-    def _validate_faz0_fields(self, data: dict[str, Any]) -> None:
-        missing = [label for field, label in REQUIRED_FAZ0_FIELDS if not (str(data.get(field) or "").strip())]
+    def _assert_unique_name(self, otel_adi: str | None, exclude_id: int | None = None) -> None:
+        key = normalize_customer_name(otel_adi)
+        if not key:
+            raise ValueError("Müşteri / İşletme Adı zorunludur.")
+        stmt = select(Customer).where(Customer.otel_adi_key == key)
+        if exclude_id is not None:
+            stmt = stmt.where(Customer.id != exclude_id)
+        existing = self.db.execute(stmt).scalars().first()
+        if existing:
+            raise DuplicateCustomerNameError(existing.otel_adi or otel_adi or key)
+        rows = self.db.execute(select(Customer.id, Customer.otel_adi, Customer.otel_adi_key)).all()
+        for row_id, name, stored_key in rows:
+            if exclude_id is not None and int(row_id) == int(exclude_id):
+                continue
+            if normalize_customer_name(name) == key or (stored_key or "") == key:
+                raise DuplicateCustomerNameError(name or otel_adi or key)
+
+    def _validate_contact(self, data: dict[str, Any], prefix: str, label: str, extra_date: bool) -> None:
+        required = [
+            (f"{prefix}_ad_soyad", f"{label} Ad Soyad"),
+            (f"{prefix}_dogum_tarihi", f"{label} Doğum Tarihi"),
+            (f"{prefix}_email", f"{label} E-posta"),
+            (f"{prefix}_telefon", f"{label} Telefon"),
+        ]
+        missing = [item_label for field, item_label in required if not str(data.get(field) or "").strip()]
+        if extra_date and not data.get("imza_evrak_gecerlilik_tarihi"):
+            missing.append("İmza Sirküleri Evrak Geçerlilik Tarihi")
         if missing:
-            raise ValueError(f"Faz 0 yerli müşteri kaydı için zorunlu alanlar eksik: {', '.join(missing)}")
-        tckn = data.get("tc_kimlik_no") or ""
-        if len(tckn) != 11:
-            raise ValueError("TC Kimlik No 11 haneli olmalıdır.")
+            raise ValueError(f"{label} için zorunlu alanlar eksik: {', '.join(missing)}")
+
+        foreign = bool(data.get(f"{prefix}_yabanci"))
+        kimlik_no = str(data.get(f"{prefix}_kimlik_no") or "").strip()
+        kimlik_tipi = str(data.get(f"{prefix}_kimlik_tipi") or "").strip()
+        belge_no = str(data.get(f"{prefix}_kimlik_belge_no") or "").strip()
+        if foreign:
+            if not kimlik_tipi or not belge_no:
+                raise ValueError(f"{label}: yabancı kontak için Kimlik Tipi ve Kimlik Belge No zorunludur.")
+        else:
+            digits = re.sub(r"\D", "", kimlik_no)
+            if len(digits) != 11:
+                raise ValueError(f"{label}: ulusal kontak için T.C. Kimlik No 11 haneli olmalıdır.")
+
+    def _validate_faz0_fields(self, data: dict[str, Any], *, require_card: bool = True) -> None:
+        missing = [label for field, label in REQUIRED_FAZ0_FIELDS if not (str(data.get(field) or "").strip())]
+        international = bool(data.get("is_international"))
+        if not international:
+            if not str(data.get("vergi_dairesi") or "").strip():
+                missing.append("Vergi Dairesi")
+            if not str(data.get("vergi_no") or "").strip():
+                missing.append("Vergi No")
+            tckn = data.get("tc_kimlik_no") or ""
+            if len(str(tckn)) != 11:
+                raise ValueError("Ulusal müşteri için TC Kimlik No 11 haneli olmalıdır.")
+        else:
+            if not str(data.get("abone_kimlik_tipi") or data.get("kimlik_seri_no") or "").strip():
+                missing.append("Kimlik Tipi")
+            if not str(data.get("kimlik_seri_no") or "").strip():
+                missing.append("Kimlik Belge No")
+        if missing:
+            scope = "Yurtdışı" if international else "Ulusal"
+            raise ValueError(f"{scope} müşteri kaydı için zorunlu alanlar eksik: {', '.join(missing)}")
         vkn = data.get("vergi_no") or ""
-        if len(vkn) not in {10, 11}:
+        if vkn and len(str(vkn)) not in {10, 11}:
             raise ValueError("Vergi No 10 veya 11 haneli olmalıdır.")
+        if require_card:
+            for prefix, label, extra in CONTACT_BLOCKS:
+                self._validate_contact(data, prefix, label, extra)
 
     def _validate_required_documents(self, documents: dict[str, dict[str, Any]] | None) -> None:
         docs = documents or {}
@@ -261,6 +435,7 @@ class CustomerService:
                 "posta_kodu": primary.posta_kodu,
             },
         )
+
     def list_service_documents(
         self, service_sale_id: int, *, customer_id: int | None = None
     ) -> list[CustomerDocument]:
@@ -274,7 +449,7 @@ class CustomerService:
         self, customer_id: int
     ) -> dict[str, list[CustomerDocument]]:
         docs = self.list_documents(customer_id)
-        master_types = {"msa", "cerceve_sozlesmesi", "genel_sozlesme"}
+        master_types = {"msa", "cerceve_sozlesmesi", "genel_sozlesme", "gonderilen_sozlesme"}
         addendum_types = {"servis_sozlesmesi", "ek_sozlesme"}
 
         return {
@@ -379,6 +554,7 @@ class CustomerService:
         self.db.commit()
         self.db.refresh(loc)
         return loc
+
     def create(
         self,
         payload: dict[str, Any],
@@ -386,21 +562,25 @@ class CustomerService:
         documents: dict[str, dict[str, Any]] | None = None,
     ) -> Customer:
         data = self._normalize(payload)
-        self._validate_faz0_fields(data)
+        data.pop("musteri_no", None)
+        data.setdefault("is_international", False)
+        data.setdefault("faturalama_para_birimi", "TL")
+        self._validate_faz0_fields(data, require_card=True)
+        self._assert_unique_name(data.get("otel_adi"))
         self._validate_required_documents(documents)
         if not data.get("yetkili_kisi"):
             full_name = f"{data.get('yetkili_adi') or ''} {data.get('yetkili_soyadi') or ''}".strip()
             if full_name:
                 data["yetkili_kisi"] = full_name
-        supplied_code = (data.get("musteri_no") or "").strip()
-        if supplied_code:
-            data["musteri_no"] = assert_if_customer_code(supplied_code)
-        else:
-            existing_nos = set(self.db.execute(select(Customer.musteri_no)).scalars().all())
-            data["musteri_no"] = next_if_customer_code(existing_nos)
+        existing_nos = set(self.db.execute(select(Customer.musteri_no)).scalars().all())
+        data["musteri_no"] = next_if_customer_code(existing_nos)
 
         data.setdefault("durum", "aktif")
-        customer = self.repo.create(data)
+        try:
+            customer = self.repo.create(data)
+        except IntegrityError as exc:
+            self.db.rollback()
+            raise DuplicateCustomerNameError(data.get("otel_adi") or "") from exc
 
         self._save_customer_documents(customer.id, documents or {})
 
@@ -434,13 +614,43 @@ class CustomerService:
         return self.repo.get(customer.id) or customer
 
     def update(self, customer_id: int, payload: dict[str, Any]) -> Customer:
+        existing = self.repo.get(customer_id, include_services=False, include_addresses=False)
+        if not existing:
+            raise ValueError("Müşteri bulunamadı")
         data = self._normalize(payload)
-        if (data.get("musteri_no") or "").strip():
-            data["musteri_no"] = assert_if_customer_code(data["musteri_no"])
-        customer = self.repo.update(customer_id, data)
+        data.pop("musteri_no", None)
+        if "otel_adi" in data:
+            self._assert_unique_name(data.get("otel_adi"), exclude_id=customer_id)
+        require_card = any(key in payload for key in CARD_TRIGGER_FIELDS)
+        if require_card:
+            merged = {
+                field: getattr(existing, field, None)
+                for field in self.IDENTITY_FIELDS
+                if field != "otel_adi_key"
+            }
+            merged.update(data)
+            self._validate_faz0_fields(merged, require_card=True)
+        try:
+            customer = self.repo.update(customer_id, data)
+        except IntegrityError as exc:
+            self.db.rollback()
+            raise DuplicateCustomerNameError(data.get("otel_adi") or existing.otel_adi) from exc
         if not customer:
             raise ValueError("Müşteri bulunamadı")
-        return customer
+        if any(key in payload for key in ("il", "ilce", "otel_adres")):
+            full = self.repo.get(customer_id)
+            primary = next((a for a in (getattr(full, "addresses", None) or []) if a.is_primary), None)
+            if primary is None and getattr(full, "addresses", None):
+                primary = full.addresses[0]
+            if primary is not None:
+                if payload.get("otel_adres"):
+                    primary.otel_adres = str(payload.get("otel_adres")).strip() or primary.otel_adres
+                if payload.get("il"):
+                    primary.il = str(payload.get("il")).strip() or primary.il
+                if payload.get("ilce"):
+                    primary.ilce = str(payload.get("ilce")).strip() or primary.ilce
+                self.db.commit()
+        return self.repo.get(customer_id) or customer
 
     def add_address(self, customer_id: int, payload: dict[str, Any]) -> CustomerAddress:
         if not self.repo.get(customer_id, include_services=False):
@@ -486,7 +696,7 @@ class CustomerService:
         if not customer:
             raise ValueError("Müşteri bulunamadı")
         self._ensure_primary_from_flat(customer)
-        return self.repo.get(customer_id) or customer
+        return self.repo.get(customer_id)
 
     def get_customer_with_locations_and_services(self, customer_id: int) -> Customer | None:
         customer = self.repo.get(customer_id)

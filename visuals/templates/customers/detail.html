@@ -2,7 +2,8 @@
 "framework_contract": "Çerçeve Sözleşme", "cerceve_sozlesmesi": "Çerçeve Sözleşme", "servis_sozlesmesi": "Servis
 Sözleşmesi", "ek_sozlesme": "Ek Sözleşme", "sozlesme": "Sözleşme / Ek Protokol", "siparis_formu": "Sipariş Formu",
 "vergi_levhasi": "Vergi Levhası", "imza_sirkuleri": "İmza Sirküleri", "imza_beyannamesi": "İmza Beyannamesi",
-"ticaret_sicil": "Ticaret Sicil Gazetesi", "yetkili_kimlik": "Yetkili Kimlik Fotokopisi" } %} {% set labels = doc_labels
+"ticaret_sicil": "Ticaret Sicil Gazetesi", "yetkili_kimlik": "Kimlik Fotokopisi",
+"gonderilen_sozlesme": "Gönderilen Sözleşme" } %} {% set labels = doc_labels
 or doc_type_labels %} {% set all_customer_docs = customer_documents if customer_documents is defined and
 customer_documents else (documents if documents is defined else []) %} {% set svc_docs_map =
 service_documents_by_service if service_documents_by_service is defined and service_documents_by_service else {} %} {%
@@ -19,19 +20,30 @@ set customer_services_list = services if services is defined and services else [
     </div>
   </div>
   <div class="toolbar" style="margin: 0">
+    {% if can_edit_card %}
+    <button type="button" class="btn green" id="customer-edit-btn" onclick="toggleCustomerEdit()">Düzenle</button>
+    {% endif %}
     <a class="btn green" href="/servisler/new?customer_id={{ customer.id }}">+ Yeni Servis / Sipariş</a>
     <a class="btn ghost" href="/servisler">Servisler</a>
     <a class="btn ghost" href="/customers">Liste</a>
   </div>
 </div>
 
+{% if card_error %}
+<div class="error">{{ card_error }}</div>
+{% endif %}
+{% if doc_error %}
+<div class="error">{{ doc_error }}</div>
+{% endif %}
+
 <!-- TEMEL BİLGİLER -->
 <section class="panel">
   <div class="panel-head"><h2>Temel Bilgiler</h2></div>
   <div class="grid-3">
     <div><strong>MÜŞTERİ / İŞLETME ADI:</strong> {{ customer.otel_adi or '—' }}</div>
-    <div><strong>ÜNVAN / FİRMA:</strong> {{ customer.firma_unvan or '—' }}</div>
+    <div><strong>MÜŞTERİ UNVANI:</strong> {{ customer.firma_unvan or '—' }}</div>
     <div><strong>MÜŞTERİ NO:</strong> {{ customer.musteri_no or '—' }}</div>
+    <div><strong>KAPSAM:</strong> {{ 'Yurtdışı' if customer.is_international else 'Ulusal' }}</div>
   </div>
 </section>
 
@@ -53,12 +65,198 @@ set customer_services_list = services if services is defined and services else [
 
 <!-- VERGİ BİLGİLERİ -->
 <section class="panel">
-  <div class="panel-head"><h2>Vergi Bilgileri</h2></div>
-  <div class="grid-2">
+  <div class="panel-head"><h2>Şirket ve Faturalama</h2></div>
+  <div class="grid-3">
+    <div><strong>MÜŞTERİ UNVANI:</strong> {{ customer.firma_unvan or '—' }}</div>
     <div><strong>VERGİ DAİRESİ:</strong> {{ customer.vergi_dairesi or '—' }}</div>
     <div><strong>VERGİ NO:</strong> {{ customer.vergi_no or '—' }}</div>
+    <div><strong>FATURALAMA PARA BİRİMİ:</strong> {{ customer.faturalama_para_birimi or 'TL' }}</div>
+    <div><strong>ÖDEME VADE SÜRESİ:</strong> {{ customer.odeme_vade_suresi or '—' }}</div>
+    <div class="srv-span-all"><strong>FATURALAMA ADRESİ:</strong> {{ customer.faturalama_adresi or '—' }}</div>
   </div>
 </section>
+
+<section class="panel">
+  <div class="panel-head"><h2>Varsayılan Finans Kontak</h2></div>
+  <div class="grid-3">
+    <div><strong>AD SOYAD:</strong> {{ customer.finans_ad_soyad or '—' }}</div>
+    <div><strong>KİMLİK NO:</strong> {{ customer.finans_kimlik_no or '—' }}</div>
+    <div><strong>KİMLİK TİPİ:</strong> {{ customer.finans_kimlik_tipi or '—' }}</div>
+    <div><strong>KİMLİK BELGE NO:</strong> {{ customer.finans_kimlik_belge_no or '—' }}</div>
+    <div><strong>DOĞUM TARİHİ:</strong> {{ customer.finans_dogum_tarihi or '—' }}</div>
+    <div><strong>E-POSTA:</strong> {{ customer.finans_email or '—' }}</div>
+    <div><strong>TELEFON:</strong> {{ customer.finans_telefon or '—' }}</div>
+  </div>
+</section>
+
+<section class="panel">
+  <div class="panel-head"><h2>Varsayılan Teknik Kontak</h2></div>
+  <div class="grid-3">
+    <div><strong>AD SOYAD:</strong> {{ customer.teknik_ad_soyad or '—' }}</div>
+    <div><strong>KİMLİK NO:</strong> {{ customer.teknik_kimlik_no or '—' }}</div>
+    <div><strong>KİMLİK TİPİ:</strong> {{ customer.teknik_kimlik_tipi or '—' }}</div>
+    <div><strong>KİMLİK BELGE NO:</strong> {{ customer.teknik_kimlik_belge_no or '—' }}</div>
+    <div><strong>DOĞUM TARİHİ:</strong> {{ customer.teknik_dogum_tarihi or '—' }}</div>
+    <div><strong>E-POSTA:</strong> {{ customer.teknik_email or '—' }}</div>
+    <div><strong>TELEFON:</strong> {{ customer.teknik_telefon or '—' }}</div>
+  </div>
+</section>
+
+<section class="panel">
+  <div class="panel-head"><h2>İmza Sirküleri Yetkilisi</h2></div>
+  <div class="grid-3">
+    <div><strong>AD SOYAD:</strong> {{ customer.imza_ad_soyad or '—' }}</div>
+    <div><strong>KİMLİK NO:</strong> {{ customer.imza_kimlik_no or '—' }}</div>
+    <div><strong>KİMLİK TİPİ:</strong> {{ customer.imza_kimlik_tipi or '—' }}</div>
+    <div><strong>KİMLİK BELGE NO:</strong> {{ customer.imza_kimlik_belge_no or '—' }}</div>
+    <div><strong>DOĞUM TARİHİ:</strong> {{ customer.imza_dogum_tarihi or '—' }}</div>
+    <div><strong>E-POSTA:</strong> {{ customer.imza_email or '—' }}</div>
+    <div><strong>TELEFON:</strong> {{ customer.imza_telefon or '—' }}</div>
+    <div><strong>EVRAK GEÇERLİLİK TARİHİ:</strong> {{ customer.imza_evrak_gecerlilik_tarihi or '—' }}</div>
+  </div>
+</section>
+
+{% if can_edit_card %}
+<section class="panel" id="musteri-karti-duzenle" {% if not edit_open %}style="display:none"{% endif %}>
+  <div class="panel-head"><h2>Müşteri Kartını Güncelle</h2></div>
+  <form id="customer-card-edit-form" method="post" action="/customers/{{ customer.id }}/update" enctype="multipart/form-data" class="panel" style="margin:0;padding:0;border:0;box-shadow:none">
+    <input type="hidden" name="draft_id" value="{{ draft_id or '' }}" />
+    <div class="grid-3">
+      <div class="field">
+        <label>Müşteri / İşletme Adı *</label>
+        <input name="otel_adi" value="{{ customer.otel_adi or '' }}" required />
+      </div>
+      <div class="field">
+        <label>Müşteri Unvanı *</label>
+        <input name="firma_unvan" value="{{ customer.firma_unvan or '' }}" required />
+      </div>
+      <div class="field">
+        <label>Müşteri Kapsamı *</label>
+        <select name="is_international" id="is_international" required>
+          <option value="0" {% if not customer.is_international %}selected{% endif %}>Ulusal</option>
+          <option value="1" {% if customer.is_international %}selected{% endif %}>Yurtdışı</option>
+        </select>
+      </div>
+      <div class="field">
+        <label>Vergi Dairesi <span class="national-required">*</span></label>
+        <input name="vergi_dairesi" id="vergi_dairesi" value="{{ customer.vergi_dairesi or '' }}" />
+      </div>
+      <div class="field">
+        <label>Vergi No <span class="national-required">*</span></label>
+        <input name="vergi_no" id="vergi_no" value="{{ customer.vergi_no or '' }}" />
+      </div>
+      <div class="field">
+        <label>Faturalama Para Birimi *</label>
+        <input name="faturalama_para_birimi" value="{{ customer.faturalama_para_birimi or 'TL' }}" required />
+      </div>
+      <div class="field">
+        <label>Ödeme Vade Süresi *</label>
+        <input name="odeme_vade_suresi" value="{{ customer.odeme_vade_suresi or '' }}" required />
+      </div>
+      <div class="field">
+        <label>Yetkili Adı *</label>
+        <input name="yetkili_adi" id="yetkili_adi" value="{{ customer.yetkili_adi or '' }}" required />
+      </div>
+      <div class="field">
+        <label>Yetkili Soyadı *</label>
+        <input name="yetkili_soyadi" id="yetkili_soyadi" value="{{ customer.yetkili_soyadi or '' }}" required />
+      </div>
+      <div class="field">
+        <label>İrtibat E-posta *</label>
+        <input name="irtibat_yetkili_email" type="email" value="{{ customer.irtibat_yetkili_email or '' }}" required />
+      </div>
+      <div class="field">
+        <label>İrtibat Telefonu *</label>
+        <input name="irtibat_yetkili_telefon" value="{{ customer.irtibat_yetkili_telefon or '' }}" required />
+      </div>
+      <div class="field">
+        <label>İl *</label>
+        <input name="il" value="{{ customer.il or '' }}" required />
+      </div>
+      <div class="field">
+        <label>İlçe *</label>
+        <input name="ilce" value="{{ customer.ilce or '' }}" required />
+      </div>
+      <div class="field">
+        <label>TCKN</label>
+        <div style="display:flex;gap:8px;align-items:center">
+          <input name="tc_kimlik_no" id="tc_kimlik_no" value="{{ customer.tc_kimlik_no or '' }}" />
+          <button type="button" class="btn ghost sm tckn-lookup-btn" data-tckn="tc_kimlik_no" data-ad="yetkili_adi" data-soyad="yetkili_soyadi">TCKN Sorgula</button>
+        </div>
+      </div>
+      <div class="field">
+        <label>Kimlik Tipi</label>
+        <input name="abone_kimlik_tipi" id="abone_kimlik_tipi" value="{{ customer.abone_kimlik_tipi or '' }}" />
+      </div>
+      <div class="field">
+        <label>Kimlik Belge No</label>
+        <input name="kimlik_seri_no" id="kimlik_seri_no" value="{{ customer.kimlik_seri_no or '' }}" />
+      </div>
+    </div>
+    <div class="field">
+      <label>Açık Adres *</label>
+      <textarea name="otel_adres" rows="2" required>{{ customer.otel_adres or '' }}</textarea>
+    </div>
+    <div class="field">
+      <label>Faturalama Adresi *</label>
+      <textarea name="faturalama_adresi" rows="2" required>{{ customer.faturalama_adresi or '' }}</textarea>
+    </div>
+    <div class="muted tckn-lookup-status" style="font-size:0.82rem;margin-bottom:8px">
+      {% if tckn_lookup_configured %}TCKN sorgusu hazır.{% else %}TCKN sorgusu yapılandırılmadı; alanlar elle doldurulur.{% endif %}
+    </div>
+    {% for prefix, title in [("finans", "Finans Kontak"), ("teknik", "Teknik Kontak"), ("imza", "İmza Yetkilisi")] %}
+    <div class="section-title">{{ title }}</div>
+    <div class="grid-3">
+      <div class="field">
+        <label>Uyruk</label>
+        <select name="{{ prefix }}_yabanci">
+          <option value="0" {% if not (customer|attr(prefix ~ '_yabanci')) %}selected{% endif %}>Ulusal</option>
+          <option value="1" {% if customer|attr(prefix ~ '_yabanci') %}selected{% endif %}>Yabancı</option>
+        </select>
+      </div>
+      <div class="field"><label>Ad Soyad *</label><input name="{{ prefix }}_ad_soyad" value="{{ customer|attr(prefix ~ '_ad_soyad') or '' }}" required /></div>
+      <div class="field">
+        <label>Kimlik No</label>
+        <div style="display:flex;gap:8px;align-items:center">
+          <input name="{{ prefix }}_kimlik_no" id="{{ prefix }}_kimlik_no" value="{{ customer|attr(prefix ~ '_kimlik_no') or '' }}" />
+          <button type="button" class="btn ghost sm tckn-lookup-btn" data-tckn="{{ prefix }}_kimlik_no" data-full="{{ prefix }}_ad_soyad" data-dogum="{{ prefix }}_dogum_tarihi">TCKN Sorgula</button>
+        </div>
+      </div>
+      <div class="field"><label>Kimlik Tipi</label><input name="{{ prefix }}_kimlik_tipi" id="{{ prefix }}_kimlik_tipi" value="{{ customer|attr(prefix ~ '_kimlik_tipi') or '' }}" /></div>
+      <div class="field"><label>Kimlik Belge No</label><input name="{{ prefix }}_kimlik_belge_no" id="{{ prefix }}_kimlik_belge_no" value="{{ customer|attr(prefix ~ '_kimlik_belge_no') or '' }}" /></div>
+      <div class="field"><label>Doğum Tarihi *</label><input type="date" name="{{ prefix }}_dogum_tarihi" value="{{ customer|attr(prefix ~ '_dogum_tarihi') or '' }}" required /></div>
+      <div class="field"><label>E-posta *</label><input type="email" name="{{ prefix }}_email" value="{{ customer|attr(prefix ~ '_email') or '' }}" required /></div>
+      <div class="field"><label>Telefon *</label><input name="{{ prefix }}_telefon" value="{{ customer|attr(prefix ~ '_telefon') or '' }}" required /></div>
+    </div>
+    {% endfor %}
+    <div class="field">
+      <label>Evrak Geçerlilik Tarihi *</label>
+      <input type="date" name="imza_evrak_gecerlilik_tarihi" value="{{ customer.imza_evrak_gecerlilik_tarihi or '' }}" required />
+    </div>
+    <div class="section-title">Belgeler</div>
+    <div class="grid-3">
+      {% set edit_docs = [
+        ("vergi_levhasi", "Vergi Levhası"),
+        ("ticaret_sicil", "Ticari Sicil Gazetesi"),
+        ("imza_beyannamesi", "İmza Beyannamesi"),
+        ("yetkili_kimlik", "Kimlik Fotokopisi"),
+        ("msa", "MSA"),
+        ("gonderilen_sozlesme", "Gönderilen Sözleşme")
+      ] %}
+      {% for field_name, field_label in edit_docs %}
+      <div class="field">
+        <label>{{ field_label }}</label>
+        <input type="file" name="{{ field_name }}" accept=".pdf,.doc,.docx,.jpg,.jpeg,.png,application/pdf,image/*" />
+        {% if (staged_files or {}).get(field_name) %}
+        <div class="muted" style="font-size:0.82rem">Korunan dosya: {{ staged_files.get(field_name) }}</div>
+        {% endif %}
+      </div>
+      {% endfor %}
+    </div>
+    <button class="btn" type="submit">Kartı Kaydet</button>
+  </form>
+</section>
+{% endif %}
 
 <!-- LOKASYONLAR -->
 <section class="panel" id="addresses">
@@ -154,11 +352,19 @@ set customer_services_list = services if services is defined and services else [
               </span>
               {% endif %}
             </span>
+            {% if s.assigned_ips %}
+            <div class="muted" style="font-size:0.8rem;margin-top:4px">
+              Aktif IP:
+              {% for ip in s.assigned_ips %}{{ ip.address }} ({{ ip.label or ip.status }}){% if not loop.last %} · {% endif %}{% endfor %}
+            </div>
+            {% elif s.assigned_ip %}
+            <div class="muted" style="font-size:0.8rem;margin-top:4px">Aktif IP: {{ s.assigned_ip }} (in-use)</div>
+            {% endif %}
           </td>
           <td>
             <span class="badge blue">{{ s.durum or s.status or '—' }}</span>
-            {% if (s.durum or s.status) == 'handover' and s.teknik_user_id is none %}
-            <span class="badge warn">Handover kuyruğu</span>
+            {% if (s.durum or s.status) == 'kurulum' and s.teknik_user_id is none %}
+            <span class="badge warn">Kurulum kuyruğu</span>
             {% endif %}
           </td>
           <td>
@@ -171,15 +377,18 @@ set customer_services_list = services if services is defined and services else [
           </td>
           <td style="text-align: right">
             <a class="btn ghost sm" href="/services/{{ s.id }}">Detayları Gör</a>
-            {% if page_user and (page_user.role_code == 'teknik_ekip' or page_user.role_id == 4) and page_user.role_id != 1 and (s.durum or s.status) == 'handover' and s.teknik_user_id is none %}
+            {% if page_user and (page_user.role_code == 'teknik_ekip' or page_user.role_id == 4) and page_user.role_id != 1 and (s.durum or s.status) == 'kurulum' and s.teknik_user_id is none %}
             <form method="post" action="/services/{{ s.id }}/claim" style="display: inline">
               <button class="btn green sm" type="submit">Üzerime Al</button>
             </form>
             {% endif %}
             {% if show_commercial_actions %}
-            <a class="btn ghost sm" href="/services/{{ s.id }}#commercial-actions">Upgrade</a>
-            <a class="btn ghost sm" href="/services/{{ s.id }}#commercial-actions">Downgrade</a>
-            <a class="btn ghost sm" href="/services/{{ s.id }}#commercial-actions">İptal</a>
+            <a class="btn ghost sm green" href="/servisler/new?customer_id={{ customer.id }}">Yeni Servis Ekle</a>
+            <span class="commercial-action-group" style="display:inline-flex;gap:6px;align-items:center;padding:2px 6px;border:1px solid rgba(128,128,128,.25);border-radius:8px">
+              <a class="btn ghost sm" href="/services/{{ s.id }}?mode=upgrade#commercial-actions">Upgrade</a>
+              <a class="btn ghost sm" href="/services/{{ s.id }}?mode=downgrade#commercial-actions">Downgrade</a>
+              <a class="btn ghost sm" href="/services/{{ s.id }}?mode=iptal#commercial-actions">İptal</a>
+            </span>
             {% endif %}
           </td>
         </tr>
@@ -229,11 +438,19 @@ set customer_services_list = services if services is defined and services else [
             </span>
             {% endif %}
           </span>
+            {% if s.assigned_ips %}
+            <div class="muted" style="font-size:0.8rem;margin-top:4px">
+              Aktif IP:
+              {% for ip in s.assigned_ips %}{{ ip.address }} ({{ ip.label or ip.status }}){% if not loop.last %} · {% endif %}{% endfor %}
+            </div>
+            {% elif s.assigned_ip %}
+            <div class="muted" style="font-size:0.8rem;margin-top:4px">Aktif IP: {{ s.assigned_ip }} (in-use)</div>
+            {% endif %}
         </td>
         <td>
           <span class="badge blue">{{ s.durum or s.status or '—' }}</span>
-          {% if (s.durum or s.status) == 'handover' and s.teknik_user_id is none %}
-          <span class="badge warn">Handover kuyruğu</span>
+          {% if (s.durum or s.status) == 'kurulum' and s.teknik_user_id is none %}
+          <span class="badge warn">Kurulum kuyruğu</span>
           {% endif %}
         </td>
         <td>
@@ -246,15 +463,18 @@ set customer_services_list = services if services is defined and services else [
         </td>
         <td style="text-align: right">
           <a class="btn ghost sm" href="/services/{{ s.id }}">Detayları Gör</a>
-          {% if page_user and (page_user.role_code == 'teknik_ekip' or page_user.role_id == 4) and page_user.role_id != 1 and (s.durum or s.status) == 'handover' and s.teknik_user_id is none %}
+          {% if page_user and (page_user.role_code == 'teknik_ekip' or page_user.role_id == 4) and page_user.role_id != 1 and (s.durum or s.status) == 'kurulum' and s.teknik_user_id is none %}
           <form method="post" action="/services/{{ s.id }}/claim" style="display: inline">
             <button class="btn green sm" type="submit">Üzerime Al</button>
           </form>
           {% endif %}
           {% if show_commercial_actions %}
-          <a class="btn ghost sm" href="/services/{{ s.id }}#commercial-actions">Upgrade</a>
-          <a class="btn ghost sm" href="/services/{{ s.id }}#commercial-actions">Downgrade</a>
-          <a class="btn ghost sm" href="/services/{{ s.id }}#commercial-actions">İptal</a>
+          <a class="btn ghost sm green" href="/servisler/new?customer_id={{ customer.id }}">Yeni Servis Ekle</a>
+          <span class="commercial-action-group" style="display:inline-flex;gap:6px;align-items:center;padding:2px 6px;border:1px solid rgba(128,128,128,.25);border-radius:8px">
+            <a class="btn ghost sm" href="/services/{{ s.id }}?mode=upgrade#commercial-actions">Upgrade</a>
+            <a class="btn ghost sm" href="/services/{{ s.id }}?mode=downgrade#commercial-actions">Downgrade</a>
+            <a class="btn ghost sm" href="/services/{{ s.id }}?mode=iptal#commercial-actions">İptal</a>
+          </span>
           {% endif %}
         </td>
       </tr>
@@ -266,8 +486,8 @@ set customer_services_list = services if services is defined and services else [
   {% endif %}
 </section>
 
-{% set contract_types = ["msa", "framework_contract", "cerceve_sozlesmesi", "servis_sozlesmesi", "ek_sozlesme",
-"sozlesme", "siparis_formu"] %} {% set msa_types = ["msa", "framework_contract", "cerceve_sozlesmesi"] %} {% set
+{% set contract_types = ["msa", "framework_contract", "cerceve_sozlesmesi", "gonderilen_sozlesme", "servis_sozlesmesi", "ek_sozlesme",
+"sozlesme", "siparis_formu"] %} {% set msa_types = ["msa", "framework_contract", "cerceve_sozlesmesi", "gonderilen_sozlesme"] %} {% set
 service_contract_types = ["servis_sozlesmesi", "ek_sozlesme", "sozlesme"] %} {% set doc_ns =
 namespace(contract_items=[], company_docs=[], service_contract_map={}) %} {% for d in all_customer_docs %} {% set did =
 d.id if d.id is defined else d.get('id') %} {% set dtype = ((d.doc_type if d.doc_type is defined else d.get('doc_type'))
@@ -316,8 +536,58 @@ per_srv_list}) %} {% endif %} {% endfor %}
     </div>
   </div>
 
-  <!-- MSA / ÇERÇEVE SÖZLEŞME YÜKLE FORMU -->
+  <!-- GÖNDERİLEN SÖZLEŞME -->
+  <div id="gonderilen-sozlesme"></div>
   <form
+    id="sent-contract-form"
+    method="post"
+    action="/customers/{{ customer.id }}/sent-contract"
+    enctype="multipart/form-data"
+    style="
+      display: grid;
+      gap: 12px;
+      margin-bottom: 16px;
+      padding: 12px 14px;
+      border-radius: 10px;
+      border: 1px solid rgba(128, 128, 128, 0.2);
+      background: rgba(128, 128, 128, 0.04);
+      {% if not can_edit_card %}display: none;{% endif %}
+    ">
+    <input type="hidden" name="draft_id" value="{{ draft_id or '' }}" />
+    <div class="grid-3">
+      <div class="field">
+        <label>Sözleşme Adı</label>
+        <input name="gonderilen_sozlesme_adi" value="{{ customer.gonderilen_sozlesme_adi or '' }}" />
+      </div>
+      <div class="field">
+        <label>Gönderim Tarihi</label>
+        <input type="date" name="gonderilen_sozlesme_tarihi" value="{{ customer.gonderilen_sozlesme_tarihi or '' }}" />
+      </div>
+      <div class="field">
+        <label>Gönderilen Sözleşme Dosyası</label>
+        <input type="file" name="gonderilen_sozlesme" accept=".pdf,.doc,.docx,.jpg,.jpeg,.png,application/pdf,image/*" />
+        {% if (staged_files or {}).get('gonderilen_sozlesme') %}
+        <div class="muted" style="font-size:0.82rem">Korunan dosya: {{ staged_files.get('gonderilen_sozlesme') }}</div>
+        {% endif %}
+      </div>
+      <div class="field">
+        <label>Kimlik Fotokopisi</label>
+        <input type="file" name="yetkili_kimlik" accept=".pdf,.jpg,.jpeg,.png,application/pdf,image/*" />
+        {% if (staged_files or {}).get('yetkili_kimlik') %}
+        <div class="muted" style="font-size:0.82rem">Korunan dosya: {{ staged_files.get('yetkili_kimlik') }}</div>
+        {% endif %}
+      </div>
+    </div>
+    <div class="field">
+      <label>Sözleşme Notu</label>
+      <textarea name="gonderilen_sozlesme_notu" rows="2">{{ customer.gonderilen_sozlesme_notu or '' }}</textarea>
+    </div>
+    <div>
+      <button type="submit" class="btn green sm">Gönderilen Sözleşmeyi Kaydet</button>
+    </div>
+  </form>
+  <form
+    id="msa-upload-form"
     method="post"
     action="/customers/{{ customer.id }}/documents"
     enctype="multipart/form-data"
@@ -332,23 +602,21 @@ per_srv_list}) %} {% endif %} {% endfor %}
       border-radius: 10px;
       border: 1px solid rgba(128, 128, 128, 0.2);
       background: rgba(128, 128, 128, 0.04);
+      {% if not can_edit_card %}display: none;{% endif %}
     ">
     <input type="hidden" name="doc_type" value="msa" />
+    <input type="hidden" name="draft_id" value="{{ draft_id or '' }}" />
     <div style="display: flex; flex-wrap: wrap; gap: 10px; align-items: center; flex: 1; min-width: 240px">
-      <label for="msa-file-input" class="btn ghost sm" style="margin: 0; cursor: pointer">MSA Dosyası Seç</label>
+      <label for="msa-file-input">MSA Dosyası</label>
       <input
         id="msa-file-input"
         type="file"
         name="document"
         accept=".pdf,.doc,.docx,.jpg,.jpeg,.png,application/pdf,image/*"
-        required
-        style="display: none"
-        onchange="
-          document.getElementById('msa-selected-name').textContent = this.files[0]
-            ? this.files[0].name
-            : 'Dosya seçilmedi'
-        " />
-      <span id="msa-selected-name" class="muted" style="font-size: 0.85rem">Dosya seçilmedi</span>
+        {% if not (staged_files or {}).get('document') %}required{% endif %} />
+      <span id="msa-selected-name" class="muted" style="font-size: 0.85rem">
+        {% if (staged_files or {}).get('document') %}Korunan dosya: {{ staged_files.get('document') }}{% else %}Dosya seçilmedi{% endif %}
+      </span>
     </div>
     <button type="submit" class="btn green sm">+ MSA Yükle</button>
   </form>
@@ -530,5 +798,60 @@ per_srv_list}) %} {% endif %} {% endfor %}
       if (modal) modal.style.display = "none";
     };
   })();
+  if (window.crmBindFileDraft) {
+    window.crmBindFileDraft(document.getElementById("sent-contract-form"), { scope: "customer-sent-contract-{{ customer.id }}" });
+    window.crmBindFileDraft(document.getElementById("msa-upload-form"), { scope: "customer-msa-{{ customer.id }}" });
+    window.crmBindFileDraft(document.getElementById("customer-card-edit-form"), { scope: "customer-card-{{ customer.id }}" });
+  }
+  window.toggleCustomerEdit = function () {
+    const panel = document.getElementById("musteri-karti-duzenle");
+    const btn = document.getElementById("customer-edit-btn");
+    if (!panel) return;
+    const open = panel.style.display === "none";
+    panel.style.display = open ? "block" : "none";
+    if (btn) btn.textContent = open ? "Önizlemeye Dön" : "Düzenle";
+    if (open) panel.scrollIntoView({ behavior: "smooth", block: "start" });
+  };
+  {% if edit_open %}
+  (function () {
+    const btn = document.getElementById("customer-edit-btn");
+    if (btn) btn.textContent = "Önizlemeye Dön";
+  })();
+  {% endif %}
+  document.querySelectorAll(".tckn-lookup-btn").forEach(function (button) {
+    button.addEventListener("click", async function () {
+      const tcknEl = document.getElementById(button.dataset.tckn);
+      const status = document.querySelector("#musteri-karti-duzenle .tckn-lookup-status");
+      if (!tcknEl) return;
+      try {
+        const res = await fetch("/api/customers/tckn-lookup?tckn=" + encodeURIComponent(tcknEl.value || ""), {
+          credentials: "same-origin",
+        });
+        const payload = await res.json();
+        const data = payload.data || {};
+        if (status) status.textContent = data.message || "TCKN sorgusu tamamlandı.";
+        if (!data.ok) return;
+        if (button.dataset.ad && data.ad) {
+          const ad = document.getElementById(button.dataset.ad);
+          if (ad && !ad.value) ad.value = data.ad;
+        }
+        if (button.dataset.soyad && data.soyad) {
+          const soyad = document.getElementById(button.dataset.soyad);
+          if (soyad && !soyad.value) soyad.value = data.soyad;
+        }
+        if (button.dataset.full) {
+          const full = document.getElementById(button.dataset.full);
+          const combined = data.ad_soyad || [data.ad, data.soyad].filter(Boolean).join(" ");
+          if (full && !full.value && combined) full.value = combined;
+        }
+        if (button.dataset.dogum && data.dogum_tarihi) {
+          const dogum = document.getElementById(button.dataset.dogum);
+          if (dogum && !dogum.value) dogum.value = String(data.dogum_tarihi).slice(0, 10);
+        }
+      } catch (_) {
+        if (status) status.textContent = "TCKN sorgusu şu anda kullanılamıyor.";
+      }
+    });
+  });
 </script>
 {% endblock %}

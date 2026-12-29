@@ -86,6 +86,7 @@
   enctype="multipart/form-data"
   style="max-width: 880px"
   data-catalog-prices="{{ (prices or {}) | tojson | e }}">
+  <input type="hidden" name="draft_id" value="{{ draft_id or '' }}" />
   <!-- 1. MÜŞTERİ VE LOKASYON -->
   <div class="customer-top-bar">
     <div class="grid-2" style="align-items: start">
@@ -212,15 +213,21 @@
             data-source="tablo_1"
             data-type="metro"
             data-billing="aylık"
-            data-display-pattern="speed_me">
+            data-display-pattern="speed_me"
+            data-requires-pop="1"
+            data-full-form="1">
             ME RS Internet Hizmeti
           </option>
           <option
             value="ME IF Internet Hizmeti"
             data-source="tablo_1"
-            data-type="p2p"
+            data-type="metro"
             data-billing="aylık"
-            data-display-pattern="speed_me">
+            data-display-pattern="speed_me"
+            data-requires-pop="1"
+            data-requires-b-ucu="1"
+            data-requires-p2p-link="1"
+            data-full-form="1">
             ME IF Internet Hizmeti
           </option>
           <option
@@ -228,7 +235,9 @@
             data-source="tablo_1"
             data-type="wifi"
             data-billing="aylık"
-            data-display-pattern="speed_wifi">
+            data-display-pattern="speed_wifi"
+            data-requires-pop="1"
+            data-full-form="1">
             WIFI Internet Hizmeti
           </option>
           <option
@@ -236,7 +245,11 @@
             data-source="tablo_1"
             data-type="p2p"
             data-billing="aylık"
-            data-display-pattern="speed_p2p">
+            data-display-pattern="speed_p2p"
+            data-requires-pop="1"
+            data-requires-b-ucu="1"
+            data-requires-circuit-type="1"
+            data-full-form="1">
             P2P Kapasite Hizmeti
           </option>
           <option
@@ -526,20 +539,13 @@
     </div>
   </div>
 
-  <div class="field" style="margin-top: 10px">
-    <label for="tahmini_kurulum_tarihi">Tahmini Kurulum Tarihi</label>
-    <input type="date" name="tahmini_kurulum_tarihi" id="tahmini_kurulum_tarihi" />
-  </div>
-
   <div id="money_summary" class="price-summary">Katalog Kaynağı: — | Birim Fiyat: 0,00 TL × 1 = Toplam: 0,00 TL</div>
-
-  <div class="field" style="margin-top: 10px">
-    <label>Bitiş Tarihi</label>
-    <input name="end_date" type="date" />
-  </div>
 
   <div id="ip_source_panel" class="sub-panel" style="display: none">
     <h3 style="margin: 0 0 10px 0">IP Kaynağı</h3>
+    <p class="muted" style="margin: 0 0 10px 0; font-size: 0.82rem">
+      ME RS ve ME IF dahil internet servislerinde IP kaynağı POP seçilmeden atanabilir.
+    </p>
     <div class="grid-3">
       <div class="field">
         <label for="ip_source">IP Kaynağı</label>
@@ -583,11 +589,11 @@
       </div>
 
       <div class="field">
-        <label for="sales_channel">Partner</label>
+        <label for="sales_channel">Satış Kanalı</label>
         <select name="sales_channel" id="sales_channel">
           <option value="">— Seçin —</option>
-          {% for row in partners or [] %}
-          <option value="{{ row.name }}">{{ row.name }}</option>
+          {% for row in sales_channels or [] %}
+          <option value="{{ row.value }}">{{ row.label }}</option>
           {% endfor %}
         </select>
       </div>
@@ -614,12 +620,33 @@
         </select>
       </div>
       <div class="field">
-        <label for="tedarikci_devre_no">Tedarikçi Devre No</label>
+        <label for="tedarikci_devre_no">Tedarikçi No</label>
         <input type="text" name="tedarikci_devre_no" id="tedarikci_devre_no" placeholder="Sağlayıcı devre numarası" />
+      </div>
+      <div class="field install-full-field">
+        <label for="switch_name">Switch</label>
+        <input type="text" name="switch_name" id="switch_name" placeholder="Marka / model" />
+      </div>
+      <div class="field install-full-field">
+        <label for="vlan_id">VLAN</label>
+        <input type="text" name="vlan_id" id="vlan_id" />
+      </div>
+      <div class="field install-full-field">
+        <label for="port_id">Port</label>
+        <input type="text" name="port_id" id="port_id" />
+      </div>
+      <div class="field install-full-field">
+        <label for="equipment_ownership">Ekipman Sahipliği</label>
+        <select name="equipment_ownership" id="equipment_ownership">
+          <option value="">— Seçin —</option>
+          <option value="Sağlayıcı">Sağlayıcı</option>
+          <option value="Müşteri">Müşteri</option>
+          <option value="Interfiber">Interfiber</option>
+        </select>
       </div>
     </div>
     <p class="muted" style="margin: 8px 0 0; font-size: 0.82rem">
-      İç devre no handover durumuna geçince otomatik üretilir. Kayıtlar
+      POP yalnızca ürün kartında zorunlu işaretli servislerde istenir. Kayıtlar
       <a href="/admin/masters">yönetim panelinden</a> gelir.
     </p>
   </div>
@@ -635,6 +662,9 @@
           name="siparis_formu"
           id="siparis_formu"
           accept=".pdf,.doc,.docx,application/pdf,application/msword,application/vnd.openxmlformats-officedocument.wordprocessingml.document" />
+        {% if (staged_files or {}).get('siparis_formu') %}
+        <div class="muted" style="font-size:0.82rem;margin-top:4px">Korunan dosya: {{ staged_files.get('siparis_formu') }}</div>
+        {% endif %}
       </div>
       <div class="field" style="margin-bottom: 0">
         <label>Servis Sözleşmesi</label>
@@ -643,6 +673,9 @@
           name="servis_sozlesmesi"
           id="servis_sozlesmesi"
           accept=".pdf,.doc,.docx,application/pdf,application/msword,application/vnd.openxmlformats-officedocument.wordprocessingml.document" />
+        {% if (staged_files or {}).get('servis_sozlesmesi') %}
+        <div class="muted" style="font-size:0.82rem;margin-top:4px">Korunan dosya: {{ staged_files.get('servis_sozlesmesi') }}</div>
+        {% endif %}
       </div>
     </div>
   </div>
@@ -902,7 +935,7 @@
     const cleanSel = (selLabel || "").replace(/\s*\([^)]*\)\s*$/, "").trim();
 
     if (pattern === "speed_me") return cleanSel ? `${cleanSel} ME Internet Hizmeti` : l1Name;
-    if (pattern === "speed_wifi") return cleanSel ? `${cleanSel} WiFi Internet Hizmeti` : l1Name;
+    if (pattern === "speed_wifi") return cleanSel ? `${cleanSel} WIFI Internet Hizmeti` : l1Name;
     if (pattern === "speed_p2p") return cleanSel ? `${cleanSel} P2P Kapasite Hizmeti` : l1Name;
     if (pattern === "speed_mpls") return cleanSel ? `${cleanSel} MPLS VPN Hizmeti` : l1Name;
     if (pattern === "speed_vpn") return cleanSel ? `${cleanSel} VPN Hizmeti` : l1Name;
@@ -987,6 +1020,11 @@
     if (manualWrap) manualWrap.style.display = source === "verme" ? "block" : "none";
   };
 
+  function l1OptRequires(flag) {
+    const opt = document.getElementById("l1_servis_adi")?.selectedOptions?.[0];
+    return Boolean(opt && opt.dataset[flag] === "1");
+  }
+
   window.onL1ServiceChange = function () {
     const l1Sel = document.getElementById("l1_servis_adi");
     const billingSel = document.getElementById("billing_frequency");
@@ -1055,7 +1093,7 @@
       bUcuWrap.style.display = isP2P ? "block" : "none";
     }
     if (bLocSel) {
-      bLocSel.required = Boolean(isP2P);
+      bLocSel.required = false;
       if (!isP2P) {
         bLocSel.value = "";
         window.onBLocationSelectChange();
@@ -1063,7 +1101,15 @@
         window.syncBUcuFromInputs();
       }
     }
-    if (popWrap) popWrap.style.display = showP2pCap ? "none" : "block";
+    const bUcuField = document.getElementById("b_ucu");
+    if (bUcuField) bUcuField.required = Boolean(l1OptRequires("requiresBUcu"));
+    const requiresPop = l1OptRequires("requiresPop");
+    if (popWrap) popWrap.style.display = requiresPop || l1OptRequires("fullForm") ? "block" : "none";
+    const popSel = document.getElementById("pop_id");
+    if (popSel) popSel.required = Boolean(requiresPop);
+    document.querySelectorAll(".install-full-field").forEach((el) => {
+      el.style.display = l1OptRequires("fullForm") ? "block" : "none";
+    });
     if (p2pBox) p2pBox.style.display = showMeIfP2p || showP2pCap ? "grid" : "none";
     if (p2pDetailWrap) p2pDetailWrap.style.display = showMeIfP2p ? "block" : "none";
     if (p2pTypeWrap) p2pTypeWrap.style.display = showP2pCap ? "block" : "none";
@@ -1073,8 +1119,11 @@
     const ipPanel = document.getElementById("ip_source_panel");
     const internetL1 = [
       "ME RS Internet Hizmeti",
+      "ME RS Internet",
       "ME IF Internet Hizmeti",
+      "ME IF Internet",
       "WIFI Internet Hizmeti",
+      "WIFI Internet",
       "IP Satınalma",
       "IP Kiralama Hizmeti",
     ];
@@ -1234,5 +1283,8 @@
   window.onBLocationSelectChange();
   window.onRelatedToggleChange();
   window.onL1ServiceChange();
+  if (window.crmBindFileDraft) {
+    window.crmBindFileDraft(document.getElementById("service_form"), { scope: "service-create" });
+  }
 </script>
 {% endblock %}

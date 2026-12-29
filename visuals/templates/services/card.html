@@ -42,23 +42,31 @@
     <div>P2P: {{ [s.p2p_circuit_type, s.p2p_circuit_info] | select | join(' · ') }}</div>
     {% endif %} {% if s.radius_username %}
     <div>RADIUS: {{ s.radius_username }}</div>
-    {% endif %} {% if s.assigned_ip %}
-    <div>IP: {{ s.assigned_ip }}{% if s.ip_source %} ({{ s.ip_source }}){% endif %}</div>
+    {% endif %} {% if s.assigned_ips %}
+    <div>
+      Aktif IP:
+      {% for ip in s.assigned_ips %}{{ ip.address }} ({{ ip.label or ip.status }}){% if not loop.last %} · {% endif %}{% endfor %}
+    </div>
+    {% elif s.assigned_ip %}
+    <div>Aktif IP: {{ s.assigned_ip }} (in-use){% if s.ip_source %} · {{ s.ip_source }}{% endif %}</div>
     {% endif %} {% if s.tedarikci_devre_no %}
-    <div>Tedarikçi devre no: {{ s.tedarikci_devre_no }}</div>
+    <div>Tedarikçi no: {{ s.tedarikci_devre_no }}</div>
     {% endif %} {% if s.p2p_circuit_type %}
     <div>P2P tipi: {{ s.p2p_circuit_type }}</div>
-    {% endif %} {% if s.hat_no %}
-    <div>İç devre no: {{ s.hat_no }}</div>
-    {% endif %} {% if s.end_date or s.sozlesme_bitis_tarihi %}
-    <div>Bitiş: {{ s.end_date or s.sozlesme_bitis_tarihi }}</div>
     {% endif %}
   </div>
 
+  {% set page_user = request.state.user if request.state.user is defined else none %}
+  {% set show_commercial_actions = not (page_user and page_user.role_code == 'teknik_ekip' and page_user.role_id != 1) %}
   <div class="toolbar" style="margin-top: 0.65rem; margin-bottom: 0">
-    <a class="btn ghost sm" href="/services/{{ s.id }}#commercial-actions">Upgrade</a>
-    <a class="btn ghost sm" href="/services/{{ s.id }}#commercial-actions">Downgrade</a>
-    <a class="btn ghost sm" href="/services/{{ s.id }}#commercial-actions">İptal</a>
+    {% if show_commercial_actions %}
+    <a class="btn ghost sm green" href="/servisler/new?customer_id={{ s.customer_id }}">Yeni Servis Ekle</a>
+    <span class="commercial-action-group" style="display:inline-flex;gap:6px;align-items:center;padding:2px 6px;border:1px solid rgba(128,128,128,.25);border-radius:8px">
+      <a class="btn ghost sm" href="/services/{{ s.id }}?mode=upgrade#commercial-actions">Upgrade</a>
+      <a class="btn ghost sm" href="/services/{{ s.id }}?mode=downgrade#commercial-actions">Downgrade</a>
+      <a class="btn ghost sm" href="/services/{{ s.id }}?mode=iptal#commercial-actions">İptal</a>
+    </span>
+    {% endif %}
     <a class="btn ghost sm" href="/servisler">Servisler</a>
   </div>
 </article>

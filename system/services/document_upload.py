@@ -13,13 +13,24 @@ from data.models.customer_document import CustomerDocument
 PROJECT_ROOT = Path(__file__).resolve().parents[2]
 UPLOAD_ROOT = PROJECT_ROOT / "uploads"
 
-ALLOWED_EXTENSIONS = {".pdf", ".doc", ".docx"}
+ALLOWED_EXTENSIONS = {".pdf", ".doc", ".docx", ".jpg", ".jpeg", ".png", ".eml", ".msg"}
 ALLOWED_CONTENT_TYPES = {
     "application/pdf",
+    "application/x-pdf",
     "application/msword",
     "application/vnd.openxmlformats-officedocument.wordprocessingml.document",
     "application/octet-stream",
+    "binary/octet-stream",
+    "image/jpeg",
+    "image/pjpeg",
+    "image/png",
+    "image/jpg",
+    "image/x-png",
+    "message/rfc822",
+    "application/vnd.ms-outlook",
+    "text/plain",
 }
+MAX_UPLOAD_BYTES = 15 * 1024 * 1024
 
 
 def _resolve_target_dir(
@@ -47,7 +58,7 @@ def _safe_extension(filename: str | None) -> str:
     ext = Path(filename or "").suffix.lower()
     if ext not in ALLOWED_EXTENSIONS:
         raise ValueError(
-            f"Desteklenmeyen dosya türü ({ext or 'yok'}). Sadece PDF veya Word (.doc, .docx) yükleyin."
+            f"Desteklenmeyen dosya türü ({ext or 'yok'}). PDF, Word, e-posta veya görsel (JPG, PNG) yükleyin."
         )
     return ext
 
@@ -120,12 +131,15 @@ async def save_uploaded_document(
         return None
 
     ext = _safe_extension(upload.filename)
-    if upload.content_type and upload.content_type.lower() not in ALLOWED_CONTENT_TYPES:
-        raise ValueError("Geçersiz dosya içeriği. Sadece PDF veya Word dosyası yüklenebilir.")
+    content_type = (upload.content_type or "").split(";")[0].strip().lower()
+    if content_type and content_type not in ALLOWED_CONTENT_TYPES:
+        raise ValueError("Geçersiz dosya içeriği. PDF, Word, e-posta veya görsel (JPG, PNG) yüklenebilir.")
 
     content = await upload.read()
     if not content:
-        return None
+        raise ValueError("Dosya boş veya okunamadı. Lütfen dosyayı yeniden seçin.")
+    if len(content) > MAX_UPLOAD_BYTES:
+        raise ValueError("Dosya 15 MB sınırını aşıyor.")
 
     normalized_scope = (scope or ("service" if service_sale_id else "customer")).strip().lower()
     base_dir = _resolve_target_dir(

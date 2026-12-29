@@ -87,6 +87,8 @@ class ServiceStatusLog(Base):
     target_user_id: Mapped[Optional[int]] = mapped_column(Integer, nullable=True)
     target_user_name: Mapped[Optional[str]] = mapped_column(String(160), nullable=True)
     action_kind: Mapped[Optional[str]] = mapped_column(String(40), nullable=True)
+    before_snapshot: Mapped[Optional[str]] = mapped_column(Text, nullable=True)
+    after_snapshot: Mapped[Optional[str]] = mapped_column(Text, nullable=True)
     note: Mapped[Optional[str]] = mapped_column(Text, nullable=True)
     changed_at: Mapped[datetime] = mapped_column(
         DateTime, server_default=func.now(), nullable=False, index=True
@@ -155,6 +157,7 @@ class ServiceSale(Base):
     fiyat: Mapped[Optional[Decimal]] = mapped_column(Numeric(15, 2), nullable=True)
     para_birimi: Mapped[Optional[str]] = mapped_column(String(10), nullable=True, default="TL")
     sozlesme_no: Mapped[Optional[str]] = mapped_column(String(100), nullable=True)
+    siparis_formu_no: Mapped[Optional[str]] = mapped_column(String(100), nullable=True)
     sozlesme_suresi: Mapped[Optional[str]] = mapped_column(String(50), nullable=True)
     sozlesme_baslangic_tarihi: Mapped[Optional[date]] = mapped_column(Date, nullable=True)
     sozlesme_bitis_tarihi: Mapped[Optional[date]] = mapped_column(Date, nullable=True)

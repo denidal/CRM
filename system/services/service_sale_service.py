@@ -1,7 +1,8 @@
 from __future__ import annotations
 
+import json
 import logging
-from datetime import date, datetime, timedelta
+from datetime import date, datetime
 from decimal import Decimal
 from typing import Any
 
@@ -20,10 +21,12 @@ from system.domain.service_hierarchy import (
     L1_CATALOG_RULES,
     assert_if_customer_code,
     assert_service_under_customer,
+    canonical_l1_name,
     format_service_display_name,
     get_l1_rule,
     next_if_location_code,
     normalize_service_type,
+    rule_flag,
 )
 from system.services.status_email_service import StatusEmailService
 
@@ -79,6 +82,7 @@ def sale_dict(s: ServiceSale) -> dict[str, Any]:
         "fiyat": float(s.fiyat) if s.fiyat is not None else None,
         "para_birimi": s.para_birimi or "TL",
         "sozlesme_no": s.sozlesme_no,
+        "siparis_formu_no": getattr(s, "siparis_formu_no", None),
         "sozlesme_suresi": s.sozlesme_suresi,
         "sozlesme_baslangic_tarihi": (
             s.sozlesme_baslangic_tarihi.isoformat()
@@ -163,6 +167,7 @@ class ServiceSaleService:
                 "ALTER TABLE service_sales ADD COLUMN IF NOT EXISTS notes TEXT",
                 "ALTER TABLE service_sales ADD COLUMN IF NOT EXISTS catalog_price_key VARCHAR(100)",
                 "ALTER TABLE service_sales ADD COLUMN IF NOT EXISTS commercial_stage VARCHAR(30)",
+                "ALTER TABLE service_sales ADD COLUMN IF NOT EXISTS siparis_formu_no VARCHAR(100)",
             ]
             for sql in statements:
                 self.db.execute(text(sql))
@@ -324,6 +329,8 @@ class ServiceSaleService:
         target_user_id: int | None = None,
         target_user_name: str | None = None,
         action_kind: str | None = None,
+        before_snapshot: str | None = None,
+        after_snapshot: str | None = None,
     ) -> ServiceStatusLog:
         entry = ServiceStatusLog(
             service_sale_id=service_sale_id,
@@ -336,6 +343,8 @@ class ServiceSaleService:
             target_user_id=target_user_id,
             target_user_name=target_user_name,
             action_kind=action_kind,
+            before_snapshot=before_snapshot,
+            after_snapshot=after_snapshot,
             note=note,
             changed_at=datetime.now(),
         )
@@ -365,24 +374,45 @@ class ServiceSaleService:
             "action_kind": source.get("action_kind"),
         }
 
+    def _sale_snapshot(self, sale: ServiceSale) -> str:
+        payload = {
+            "status": sale.status,
+            "internet_hiz": sale.internet_hiz,
+            "fiyat": str(sale.fiyat) if sale.fiyat is not None else None,
+            "paket_adi": sale.paket_adi,
+            "servis_gosterim_adi": sale.servis_gosterim_adi,
+            "product_id": sale.product_id,
+            "commercial_change_type": sale.commercial_change_type,
+            "commercial_stage": sale.commercial_stage,
+            "iptal_nedeni": sale.iptal_nedeni,
+            "assigned_ip": sale.assigned_ip,
+            "pop_id": sale.pop_id,
+        }
+        return json.dumps(payload, ensure_ascii=False, default=str)
+
     def list_for_customer(self, customer_id: int) -> list[ServiceSale]:
         return self.repo.list_by_customer(customer_id)
 
     def get(self, service_id: int) -> ServiceSale | None:
         return self.repo.get(service_id)
 
-    def _normalize_ip_source(self, l1_name: str, payload: dict[str, Any]) -> str | None:
-        internet_l1 = {
+    def _internet_l1_names(self) -> set[str]:
+        return {
             "ME RS Internet Hizmeti",
+            "ME RS Internet",
             "ME IF Internet Hizmeti",
+            "ME IF Internet",
             "WIFI Internet Hizmeti",
+            "WIFI Internet",
             "IP Satınalma",
             "IP Kiralama Hizmeti",
         }
+
+    def _normalize_ip_source(self, l1_name: str, payload: dict[str, Any]) -> str | None:
         raw = (payload.get("ip_source") or "").strip().casefold().replace("ç", "c").replace("ı", "i")
         if raw in {"tedarikçi", "tedarikci"}:
             raw = "tedarikci"
-        if l1_name not in internet_l1:
+        if l1_name not in self._internet_l1_names():
             return None
         if raw not in {"verme", "if", "tedarikci"}:
             raise ValueError("İnternet servisinde IP kaynağı verme, IF veya tedarikçi olmalıdır.")
@@ -418,24 +448,53 @@ class ServiceSaleService:
         b_loc: ServiceLocation | None,
         prior_service: ServiceSale | None,
     ) -> None:
+        canonical = canonical_l1_name(l1_name)
+        rule = get_l1_rule(canonical) or {}
         has_b = b_loc is not None or bool((payload.get("b_ucu") or "").strip())
-        if l1_name == "P2P Kapasite Hizmeti" and not has_b:
-            raise ValueError("P2P Kapasite Hizmeti için B ucu zorunludur.")
-        if l1_name == "ME IF Internet Hizmeti":
-            if not has_b:
-                raise ValueError("ME IF Internet Hizmeti için B ucu zorunludur.")
-            prior_l1 = (prior_service.l1_servis_adi if prior_service else "") or ""
+        if rule_flag(rule, "requires_b_ucu") and not has_b:
+            raise ValueError(f"{canonical} için B ucu zorunludur.")
+        if rule_flag(rule, "requires_p2p_link"):
+            prior_l1 = canonical_l1_name((prior_service.l1_servis_adi if prior_service else "") or "")
             if prior_service is None or prior_l1 != "P2P Kapasite Hizmeti":
                 raise ValueError("ME IF Internet Hizmeti ilişkili bir P2P Kapasite servisine bağlanmalıdır.")
+        if rule_flag(rule, "requires_circuit_type"):
+            circuit = str(payload.get("p2p_circuit_type") or "").strip()
+            if circuit not in {"Şİ", "ŞA", "SI", "SA"}:
+                raise ValueError("P2P Kapasite Hizmeti için Devre Tipi Şİ veya ŞA olmalıdır.")
+        if rule_flag(rule, "requires_pop") and not payload.get("pop_id"):
+            raise ValueError(f"{canonical} için POP seçilmelidir.")
 
-    def _internal_circuit_no(self, sale: ServiceSale) -> str:
+    def _customer_code_for_sale(self, sale: ServiceSale) -> str:
         customer = self.customers.get(sale.customer_id, include_services=False)
         raw = (getattr(customer, "musteri_no", None) or "").strip() if customer else ""
         try:
-            code = assert_if_customer_code(raw) if raw else f"IF{int(sale.customer_id):04d}"
+            return assert_if_customer_code(raw) if raw else f"IF{int(sale.customer_id):04d}"
         except ValueError:
-            code = f"IF{int(sale.customer_id):04d}"
-        return f"{code}-DV{int(sale.id):04d}"
+            return f"IF{int(sale.customer_id):04d}"
+
+    def _contract_no(self, sale: ServiceSale) -> str:
+        return f"{self._customer_code_for_sale(sale)}-SZ{int(sale.id):04d}"
+
+    def _order_form_no(self, sale: ServiceSale) -> str:
+        return f"{self._customer_code_for_sale(sale)}-SF{int(sale.id):04d}"
+
+    def _ensure_service_numbers(
+        self,
+        sale: ServiceSale,
+        *,
+        incoming_sozlesme: str | None = None,
+        incoming_siparis: str | None = None,
+    ) -> None:
+        existing_sozlesme = (sale.sozlesme_no or "").strip()
+        existing_siparis = (getattr(sale, "siparis_formu_no", None) or "").strip()
+        if existing_sozlesme:
+            sale.sozlesme_no = existing_sozlesme
+        else:
+            sale.sozlesme_no = (incoming_sozlesme or "").strip() or self._contract_no(sale)
+        if existing_siparis:
+            sale.siparis_formu_no = existing_siparis
+        else:
+            sale.siparis_formu_no = (incoming_siparis or "").strip() or self._order_form_no(sale)
 
     def add_service(self, customer_id: int, payload: dict[str, Any]) -> ServiceSale:
         assert_service_under_customer(customer_id)
@@ -454,7 +513,7 @@ class ServiceSaleService:
         if not loc and payload.get("require_location"):
             raise ValueError("Servis için lokasyon seçilmeli veya yeni lokasyon adı girilmelidir.")
 
-        l1_name = (payload.get("l1_servis_adi") or "").strip()
+        l1_name = canonical_l1_name((payload.get("l1_servis_adi") or "").strip())
         l1_rule = get_l1_rule(l1_name)
         if l1_rule:
             service_type = l1_rule["service_type"]
@@ -470,8 +529,8 @@ class ServiceSaleService:
             ilce=payload.get("b_lokasyon_ilce"),
             acik_adres=payload.get("b_lokasyon_adres"),
         )
-        if service_type == "p2p" and not b_loc:
-            raise ValueError("P2P servisi için ikinci (B ucu) lokasyon seçilmeli veya girilmelidir.")
+        if service_type == "p2p" and not b_loc and not (payload.get("b_ucu") or "").strip():
+            raise ValueError("P2P servisi için B ucu girilmelidir.")
 
         raw_related_id = payload.get("related_service_id")
         prior_service: ServiceSale | None = None
@@ -487,7 +546,7 @@ class ServiceSaleService:
 
         is_related_service = bool(payload.get("is_related_service")) or (prior_service is not None)
 
-        rule = L1_CATALOG_RULES.get(l1_name, {})
+        rule = get_l1_rule(l1_name) or L1_CATALOG_RULES.get(l1_name, {})
         default_billing = rule.get("billing") or ("Tek Seferlik" if service_type in {"one_time"} else "Aylık")
         billing_frequency = (payload.get("billing_frequency") or default_billing).strip()
 
@@ -513,7 +572,6 @@ class ServiceSaleService:
         chosen_status = "teklif"
 
         taahhut_suresi = (payload.get("taahhut_suresi") or "taahhutsuz").strip()
-        est_install_date = _parse_estimated_install_date(payload.get("tahmini_kurulum_tarihi"))
 
         data: dict[str, Any] = {
             "customer_id": customer_id,
@@ -534,13 +592,12 @@ class ServiceSaleService:
             "catalog_price_key": payload.get("catalog_price_key") or None,
             "fiyat": _to_decimal(payload.get("fiyat") or payload.get("tutar")),
             "para_birimi": payload.get("para_birimi") or "TL",
-            "sozlesme_no": payload.get("sozlesme_no") or payload.get("sozlesme_numarasi"),
+            "sozlesme_no": (payload.get("sozlesme_no") or payload.get("sozlesme_numarasi") or "").strip() or None,
+            "siparis_formu_no": (payload.get("siparis_formu_no") or "").strip() or None,
             "sozlesme_suresi": payload.get("sozlesme_suresi") or taahhut_suresi,
             "sozlesme_baslangic_tarihi": _to_date(
                 payload.get("sozlesme_baslangic_tarihi") or payload.get("sozlesme_tarihi")
             ),
-            "sozlesme_bitis_tarihi": _to_date(payload.get("sozlesme_bitis_tarihi")),
-            "tahmini_kurulum_tarihi": est_install_date,
             "contract_durum": chosen_status,
             "acc_mnger": (payload.get("acc_mnger") or "").strip() or None,
             "sales_channel": (payload.get("sales_channel") or "").strip() or None,
@@ -562,17 +619,13 @@ class ServiceSaleService:
             "notes": payload.get("notes"),
         }
 
-        if service_type == "hotspot" and not data["sozlesme_bitis_tarihi"]:
-            start = data["sozlesme_baslangic_tarihi"] or date.today()
-            years = 3
-            if data.get("sozlesme_suresi") and "1" in str(data["sozlesme_suresi"]):
-                years = 1
-            data["sozlesme_baslangic_tarihi"] = start
-            data["sozlesme_bitis_tarihi"] = start + timedelta(days=365 * years)
-
         sale = self.repo.create(data)
-        sale.tahmini_kurulum_tarihi = est_install_date
         self._stamp_status_date(sale)
+        self._ensure_service_numbers(
+            sale,
+            incoming_sozlesme=payload.get("sozlesme_no") or payload.get("sozlesme_numarasi"),
+            incoming_siparis=payload.get("siparis_formu_no"),
+        )
         self.db.commit()
         if ip_source == "if":
             from system.services.master_data_service import MasterDataService
@@ -617,6 +670,7 @@ class ServiceSaleService:
             raise ValueError("Hizmet bulunamadı")
 
         old_status = existing.status
+        before_fields = self._installation_field_values(existing)
 
         allowed = {
             "status",
@@ -636,10 +690,9 @@ class ServiceSaleService:
             "fiyat",
             "para_birimi",
             "sozlesme_no",
+            "siparis_formu_no",
             "sozlesme_suresi",
             "sozlesme_baslangic_tarihi",
-            "sozlesme_bitis_tarihi",
-            "tahmini_kurulum_tarihi",
             "teklif_giris_tarihi",
             "kurulum_baslangic_tarihi",
             "kurulum_tamamlanma_tarihi",
@@ -669,14 +722,22 @@ class ServiceSaleService:
         l1_rule = get_l1_rule(l1_for_type)
         if l1_rule:
             data["service_type"] = l1_rule["service_type"]
+            incoming_pop = data.get("pop_id", existing.pop_id)
+            actor_role = str(payload.get("changed_by") or payload.get("actor_role") or "").strip()
+            if (
+                rule_flag(l1_rule, "requires_pop")
+                and not incoming_pop
+                and existing.pop_id
+                and actor_role != "teknik_ekip"
+            ):
+                raise ValueError(f"{canonical_l1_name(l1_for_type)} için POP seçilmelidir.")
         elif "service_type" in data and data["service_type"]:
             raw_type = data["service_type"].strip().lower()
             data["service_type"] = "p2p" if raw_type == "p2p" else normalize_service_type(raw_type)
         if "fiyat" in data:
             data["fiyat"] = _to_decimal(data["fiyat"])
-        for dk in ("sozlesme_baslangic_tarihi", "sozlesme_bitis_tarihi"):
-            if dk in data:
-                data[dk] = _to_date(data[dk])
+        if "sozlesme_baslangic_tarihi" in data:
+            data["sozlesme_baslangic_tarihi"] = _to_date(data["sozlesme_baslangic_tarihi"])
 
         lifecycle_dates = (
             "teklif_giris_tarihi",
@@ -692,23 +753,19 @@ class ServiceSaleService:
             else:
                 data.pop(dk, None)
 
-        has_est_date = "tahmini_kurulum_tarihi" in payload
-        est_install_date = (
-            _parse_estimated_install_date(payload.get("tahmini_kurulum_tarihi"))
-            if has_est_date
-            else existing.tahmini_kurulum_tarihi
-        )
-        if has_est_date:
-            data["tahmini_kurulum_tarihi"] = est_install_date
-
         if "status" in data and data["status"]:
             from system.domain.status_flow import assert_forward_transition, canonical_status
 
             if not payload.get("_cancel_flow"):
                 stage = (existing.commercial_stage or "").strip()
-                if stage in {"pending_teknik", "pending_release", "pending_finalize"}:
-                    raise ValueError("Bekleyen upgrade, downgrade veya iptal adımı tamamlanmadan durum değiştirilemez.")
-                if stage == "pending_faturalama" and canonical_status(str(data["status"])) != "faturalama":
+                next_status = canonical_status(str(data["status"]))
+                current_status = canonical_status(existing.status)
+                if stage in {"pending_teknik", "pending_release"}:
+                    if current_status == "satis_onay" or next_status not in {"kurulum", "handover", "satis_onay"}:
+                        raise ValueError("Bekleyen upgrade, downgrade veya iptal adımı tamamlanmadan durum değiştirilemez.")
+                if stage == "pending_finalize":
+                    raise ValueError("Bekleyen iptal kesinleşmeden durum değiştirilemez.")
+                if stage == "pending_faturalama" and next_status != "faturalama":
                     raise ValueError("Bekleyen değişiklik yalnızca faturalamaya geçebilir.")
                 data["status"] = assert_forward_transition(existing.status, str(data["status"]))
                 if canonical_status(existing.status) != data["status"]:
@@ -719,23 +776,42 @@ class ServiceSaleService:
         elif "contract_durum" in data and data["contract_durum"]:
             data["status"] = data["contract_durum"]
 
-        next_status = (data.get("status") or existing.status or "").strip().casefold()
-        incoming_hat = data.get("hat_no") if "hat_no" in data else existing.hat_no
-        if next_status == "handover" and not (incoming_hat or "").strip():
-            data["hat_no"] = self._internal_circuit_no(existing)
+        existing_sozlesme = (existing.sozlesme_no or "").strip()
+        existing_siparis = (getattr(existing, "siparis_formu_no", None) or "").strip()
+        if existing_sozlesme:
+            data.pop("sozlesme_no", None)
+        if existing_siparis:
+            data.pop("siparis_formu_no", None)
 
         ip_source = (payload.get("ip_source") or data.get("ip_source") or "").strip().casefold()
         if ip_source == "tedarikçi":
             ip_source = "tedarikci"
             data["ip_source"] = ip_source
+        l1_for_ip = (payload.get("l1_servis_adi") or existing.l1_servis_adi or "").strip()
+        if "ip_source" in payload or "ip_source" in data:
+            already_assigned = bool((existing.assigned_ip or "").strip()) and (existing.ip_source or "").strip().casefold() == "if"
+            if already_assigned and (ip_source or "").strip().casefold() == "if":
+                ip_source = "if"
+                data["ip_source"] = "if"
+            else:
+                normalized_ip = self._normalize_ip_source(
+                    l1_for_ip,
+                    {**payload, **data, "ip_source": ip_source or payload.get("ip_source")},
+                )
+                if normalized_ip:
+                    ip_source = normalized_ip
+                    data["ip_source"] = normalized_ip
         previous_source = (existing.ip_source or "").strip().casefold()
 
         sale = self.repo.update(service_id, data)
         if not sale:
             raise ValueError("Hizmet bulunamadı")
-
-        if has_est_date:
-            sale.tahmini_kurulum_tarihi = est_install_date
+        self._ensure_service_numbers(
+            sale,
+            incoming_sozlesme=payload.get("sozlesme_no"),
+            incoming_siparis=payload.get("siparis_formu_no"),
+        )
+        self.db.commit()
 
         if sale.status != old_status:
             from system.domain.status_flow import canonical_status
@@ -744,7 +820,9 @@ class ServiceSaleService:
             if canonical_status(sale.status) == "handover":
                 self._ensure_handover_network(sale)
             if canonical_status(sale.status) == "faturalama":
-                if not sale.faturalama_tarihi:
+                if (sale.commercial_change_type or "") in {"upgrade", "downgrade"}:
+                    sale.faturalama_tarihi = date.today()
+                elif not sale.faturalama_tarihi:
                     sale.faturalama_tarihi = date.today()
                 sale.commercial_stage = None
                 self._finalize_pending_proration(sale)
@@ -787,7 +865,68 @@ class ServiceSaleService:
                 changed_by=changed_by,
                 note=status_note,
             )
+        change_note = self._installation_change_note(before_fields, sale)
+        if change_note:
+            actor = self._actor_fields(payload)
+            self.log_status_change(
+                sale.id,
+                old_status=sale.status,
+                new_status=sale.status,
+                changed_by=actor.get("changed_by") or payload.get("changed_by") or "yonetici",
+                note=change_note,
+                actor_user_id=actor.get("actor_user_id"),
+                actor_name=actor.get("actor_name"),
+                actor_role=actor.get("actor_role") or actor.get("changed_by"),
+                action_kind="edit",
+            )
         return sale
+
+    def _installation_field_values(self, sale: ServiceSale) -> dict[str, Any]:
+        return {
+            "equipment_ownership": sale.equipment_ownership,
+            "pop_id": sale.pop_id,
+            "switch_name": sale.switch_name,
+            "vlan_id": sale.vlan_id,
+            "port_id": sale.port_id,
+            "assigned_ip": sale.assigned_ip,
+            "ip_source": sale.ip_source,
+            "tedarikci_devre_no": sale.tedarikci_devre_no,
+            "p2p_circuit_type": sale.p2p_circuit_type,
+            "b_ucu": sale.b_ucu,
+            "radius_username": sale.radius_username,
+            "notes": sale.notes,
+        }
+
+    def _installation_change_note(self, before: dict[str, Any], sale: ServiceSale) -> str:
+        labels = (
+            ("equipment_ownership", "Ekipman Sahipliği"),
+            ("pop_id", "POP"),
+            ("switch_name", "Switch"),
+            ("vlan_id", "VLAN Bilgisi"),
+            ("port_id", "Port Bilgisi"),
+            ("assigned_ip", "Statik IP / Havuz"),
+            ("ip_source", "IP kaynağı"),
+            ("tedarikci_devre_no", "Tedarikçi No"),
+            ("p2p_circuit_type", "P2P tipi"),
+            ("b_ucu", "B Ucu"),
+            ("radius_username", "RADIUS Kullanıcı"),
+            ("notes", "Notlar"),
+        )
+        after = self._installation_field_values(sale)
+        parts: list[str] = []
+        for key, label in labels:
+            old = self._display_audit_value(before.get(key))
+            new = self._display_audit_value(after.get(key))
+            if old != new:
+                parts.append(f"{label}: {old} → {new}")
+        return " · ".join(parts)
+
+    @staticmethod
+    def _display_audit_value(value: Any) -> str:
+        if value is None:
+            return "—"
+        text = str(value).strip()
+        return text or "—"
 
     def transition_blockers(self, sale: ServiceSale, target_status: str) -> list[str]:
         from system.domain.status_flow import canonical_status
@@ -804,17 +943,23 @@ class ServiceSaleService:
                 missing.append("Servis sözleşmesi yüklenmelidir")
             if not sale.kurulum_baslangic_tarihi:
                 missing.append("Kurulum başlangıç tarihi girilmelidir")
-        if target == "satis_onay" and not sale.kurulum_tamamlanma_tarihi:
-            missing.append("Kurulum tamamlanma tarihi girilmelidir")
-        if target == "faturalama" and not sale.handover_kabul_tarihi:
-            missing.append("Handover kabul tarihi girilmelidir")
+        if target == "satis_onay":
+            if "servis_sozlesmesi" not in types:
+                missing.append("Servis sözleşmesi yüklenmelidir")
+            if not sale.kurulum_tamamlanma_tarihi:
+                missing.append("Kurulum tamamlanma tarihi girilmelidir")
+        if target == "faturalama":
+            if "siparis_formu" not in types:
+                missing.append("Sipariş formu yüklenmelidir")
+            if "servis_sozlesmesi" not in types:
+                missing.append("Servis sözleşmesi yüklenmelidir")
+            if not sale.handover_kabul_tarihi:
+                missing.append("Handover kabul tarihi girilmelidir")
         return missing
 
     def _ensure_handover_network(self, sale: ServiceSale) -> None:
         from system.services.master_data_service import MasterDataService
 
-        if not (sale.hat_no or "").strip():
-            sale.hat_no = self._internal_circuit_no(sale)
         source = (sale.ip_source or "").strip().casefold()
         if source == "if" and not (sale.assigned_ip or "").strip():
             allocated = MasterDataService(self.db).allocate(sale.id, None)
@@ -918,40 +1063,84 @@ class ServiceSaleService:
             raise ValueError("Hizmet bulunamadı")
         if kind not in {"upgrade", "downgrade"}:
             raise ValueError("İşlem upgrade veya downgrade olmalıdır.")
+        if (sale.status or "").strip() == "iptal":
+            raise ValueError("İptal edilmiş serviste upgrade veya downgrade yapılamaz.")
+        if (sale.commercial_stage or "").strip():
+            raise ValueError("Bekleyen upgrade, downgrade veya iptal adımı tamamlanmadan yeni ticari değişiklik başlatılamaz.")
         speed = (new_speed or "").strip()
         if not speed:
             raise ValueError("Yeni hız zorunludur.")
         price = _to_decimal(new_price)
         if price is None:
             raise ValueError("Yeni fiyat zorunludur.")
+        before = self._sale_snapshot(sale)
         sale.previous_fiyat = sale.fiyat
         sale.previous_hiz = sale.internet_hiz or sale.paket_adi
         sale.internet_hiz = speed
         sale.fiyat = price
+        from system.domain.service_hierarchy import format_service_display_name
+
+        display = format_service_display_name(sale.l1_servis_adi or "", speed)
+        if display in {speed, (sale.l1_servis_adi or "").strip(), "Servis", ""}:
+            display = f"{speed} {(sale.l1_servis_adi or '').strip()}".strip()
+        sale.paket_adi = display
+        sale.servis_gosterim_adi = display
+        product_id = self._match_product_id(display, speed)
+        if product_id is not None:
+            sale.product_id = product_id
         sale.commercial_change_type = kind
         sale.commercial_change_date = transition_date
         sale.prorated_amount = None
         sale.billing_proration_note = "Kıst, faturalama adımında hesaplanır."
         old_status = sale.status
-        sale.status = "satis_onay"
-        sale.contract_durum = "satis_onay"
+        sale.status = "teklif"
+        sale.contract_durum = "teklif"
         sale.commercial_stage = "pending_teknik"
-        if not sale.handover_kabul_tarihi:
-            sale.handover_kabul_tarihi = date.today()
+        sale.teklif_giris_tarihi = transition_date
+        sale.kurulum_baslangic_tarihi = None
+        sale.kurulum_tamamlanma_tarihi = None
+        sale.handover_kabul_tarihi = None
+        sale.faturalama_tarihi = None
         self.db.commit()
         actor_fields = self._actor_fields(actor=actor)
+        after = self._sale_snapshot(sale)
         self.log_status_change(
             sale.id,
             old_status=old_status,
-            new_status="satis_onay",
+            new_status="teklif",
             changed_by=actor_fields.get("changed_by") or "acc_mnger",
-            note=f"{kind} kaydedildi. Handover kabul tarihi: {sale.handover_kabul_tarihi.isoformat()}. Teknik ekip VLAN ve teknik alanları güncelleyebilir.",
+            note=(
+                f"{kind} kaydedildi. Ürün: {display}. Hız: {speed}. "
+                "Akış teklif adımına döndü. Önce/sonra özeti Statü Geçmişi kaydındadır."
+            ),
             actor_user_id=actor_fields.get("actor_user_id"),
             actor_name=actor_fields.get("actor_name"),
             actor_role=actor_fields.get("actor_role") or "acc_mnger",
-            action_kind="commercial_change",
+            action_kind=kind,
+            before_snapshot=before,
+            after_snapshot=after,
         )
         return sale
+
+    def _match_product_id(self, display_name: str, speed: str) -> int | None:
+        rows = self.db.execute(
+            text(
+                "SELECT id, COALESCE(product_name, name) AS product_name, speed_or_capacity_option "
+                "FROM products"
+            )
+        ).mappings().all()
+        speed_key = (speed or "").strip().casefold()
+        display_key = (display_name or "").strip().casefold()
+        for row in rows:
+            name = (row.get("product_name") or "").strip().casefold()
+            option = (row.get("speed_or_capacity_option") or "").strip().casefold()
+            if display_key and name == display_key:
+                return int(row["id"])
+            if speed_key and option == speed_key:
+                return int(row["id"])
+            if speed_key and speed_key in name:
+                return int(row["id"])
+        return None
 
     def confirm_commercial_technical(self, service_id: int, *, changed_by: str, actor: dict[str, Any] | None = None) -> ServiceSale:
         sale = self.repo.get(service_id)
@@ -959,6 +1148,8 @@ class ServiceSaleService:
             raise ValueError("Hizmet bulunamadı")
         if (sale.commercial_stage or "") != "pending_teknik":
             raise ValueError("Teknik onay için bekleyen upgrade veya downgrade yok.")
+        if (sale.status or "").strip() != "satis_onay":
+            raise ValueError("Teknik onay için servis satış onayına gelmelidir.")
         sale.commercial_stage = "pending_faturalama"
         self.db.commit()
         actor_fields = self._actor_fields(actor=actor)
@@ -982,30 +1173,42 @@ class ServiceSaleService:
         clean_reason = (reason or "").strip()
         if not clean_reason:
             raise ValueError("İptal nedeni zorunludur.")
+        if (sale.status or "").strip() == "iptal":
+            raise ValueError("Servis zaten iptal edilmiş.")
+        if (sale.commercial_stage or "").strip():
+            raise ValueError("Bekleyen upgrade, downgrade veya iptal adımı tamamlanmadan yeni iptal başlatılamaz.")
         from system.domain.billing_proration import cancellation_amount
         from system.domain.status_flow import canonical_status
         from system.services.master_data_service import MasterDataService
 
+        before = self._sale_snapshot(sale)
         old_status = sale.status
         sale.iptal_nedeni = clean_reason
         sale.commercial_change_type = "iptal"
         sale.commercial_change_date = cancel_on
         sale.commercial_stage = "pending_release"
-        sale.status = "satis_onay"
-        sale.contract_durum = "satis_onay"
+        sale.status = "teklif"
+        sale.contract_durum = "teklif"
+        sale.teklif_giris_tarihi = cancel_on
+        sale.kurulum_baslangic_tarihi = None
+        sale.kurulum_tamamlanma_tarihi = None
+        sale.handover_kabul_tarihi = None
+        sale.faturalama_tarihi = None
         sale.billing_proration_note = "İptal kıstı, iptal kesinleşince hesaplanır."
         self.db.commit()
         actor_fields = self._actor_fields(actor=actor)
         self.log_status_change(
             sale.id,
             old_status=old_status,
-            new_status="satis_onay",
+            new_status="teklif",
             changed_by=actor_fields.get("changed_by") or "acc_mnger",
-            note=f"İptal talebi: {clean_reason}. Teknik ekip atanmış IP'yi havuza döndürmelidir.",
+            note=f"İptal talebi: {clean_reason}. Akış teklif adımına döndü. Satış onayında IP havuza döner.",
             actor_user_id=actor_fields.get("actor_user_id"),
             actor_name=actor_fields.get("actor_name"),
             actor_role=actor_fields.get("actor_role") or "acc_mnger",
-            action_kind="cancel",
+            action_kind="iptal",
+            before_snapshot=before,
+            after_snapshot=self._sale_snapshot(sale),
         )
         return sale
 
@@ -1017,6 +1220,8 @@ class ServiceSaleService:
             raise ValueError("Hizmet bulunamadı")
         if (sale.commercial_stage or "") != "pending_release":
             raise ValueError("IP iadesi için bekleyen iptal yok.")
+        if (sale.status or "").strip() != "satis_onay":
+            raise ValueError("IP iadesi için servis satış onayına gelmelidir.")
         MasterDataService(self.db).release_to_available(sale.id)
         sale.assigned_ip = None
         sale.commercial_stage = "pending_finalize"
