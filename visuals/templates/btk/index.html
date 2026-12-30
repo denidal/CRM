@@ -44,8 +44,8 @@
         <td>{{ r.start or '—' }}</td>
         <td>{{ r.end or '—' }}</td>
         <td>
-          {% if r.service_id %}<a class="btn sm ghost" href="/contracts/{{ r.service_id }}/edit">Aç</a>
-          {% elif r.customer_id %}<a class="btn sm ghost" href="/customers/{{ r.customer_public_id }}">Müşteri</a>
+          {% if r.service_id %}<a class="btn sm ghost" href="/services/{{ r.service_id }}">Aç</a>
+          {% elif r.customer_public_id %}<a class="btn sm ghost" href="/customers/{{ r.customer_public_id }}">Müşteri</a>
           {% else %}<span class="muted">—</span>{% endif %}
         </td>
       </tr>

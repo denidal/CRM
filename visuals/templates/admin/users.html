@@ -94,81 +94,102 @@
     </form>
   </section>
 
+  <div class="user-list">
   {% for row in users or [] %}
+  {% set panel_id = "user-panel-" ~ row.id %}
   <section class="user-card">
-    <form method="post" action="/admin/users" class="user-create-grid">
-      <input type="hidden" name="record_id" value="{{ row.id }}" />
-      <input type="hidden" name="tab" value="{{ tab or 'all' }}" />
-      <div class="field">
-        <label>Kullanıcı adı</label>
-        <input name="username" value="{{ row.username }}" required />
+    <div class="user-row">
+      <button
+        type="button"
+        class="tree-toggle"
+        aria-expanded="false"
+        aria-controls="{{ panel_id }}"
+        onclick="toggleUserCard('{{ panel_id }}', this)"
+        title="Kullanıcı kartını aç">+</button>
+      <strong>{{ row.username }}</strong>
+      <span class="badge">{{ row.role_name or '—' }}</span>
+      {% if not row.is_active %}<span class="muted">Onay bekliyor</span>{% endif %}
+    </div>
+    <div class="user-panel" id="{{ panel_id }}" hidden>
+      <div class="user-meta muted">
+        {{ row.full_name or 'Ad soyad yok' }}
+        {% if row.email %} · {{ row.email }}{% endif %}
+        · {{ 'Aktif' if row.is_active else 'Pasif' }}
       </div>
-      <div class="field">
-        <label>Ad soyad</label>
-        <input name="full_name" value="{{ row.full_name }}" />
-      </div>
-      <div class="field">
-        <label>E-posta</label>
-        <input name="email" value="{{ row.email }}" />
-      </div>
-      <div class="field">
-        <label>Rol</label>
-        <select name="role_id" required>
-          {% for role in roles or [] %}
-          <option value="{{ role.id }}" {% if row.role_id == role.id %}selected{% endif %}>{{ role.role_name }}</option>
+      <form method="post" action="/admin/users" class="user-create-grid">
+        <input type="hidden" name="record_id" value="{{ row.id }}" />
+        <input type="hidden" name="tab" value="{{ tab or 'all' }}" />
+        <div class="field">
+          <label>Kullanıcı adı</label>
+          <input name="username" value="{{ row.username }}" required />
+        </div>
+        <div class="field">
+          <label>Ad soyad</label>
+          <input name="full_name" value="{{ row.full_name }}" />
+        </div>
+        <div class="field">
+          <label>E-posta</label>
+          <input name="email" value="{{ row.email }}" />
+        </div>
+        <div class="field">
+          <label>Rol</label>
+          <select name="role_id" required>
+            {% for role in roles or [] %}
+            <option value="{{ role.id }}" {% if row.role_id == role.id %}selected{% endif %}>{{ role.role_name }}</option>
+            {% endfor %}
+          </select>
+        </div>
+        <div class="field">
+          <label>Partner bağlantısı</label>
+          <select name="partner_id">
+            <option value="">Partner bağlantısı</option>
+            {% for item in partners or [] %}
+            <option value="{{ item.id }}" {% if row.partner_id is not none and row.partner_id == item.id %}selected{% endif %}>{{ item.name }}</option>
+            {% endfor %}
+          </select>
+        </div>
+        <div class="field">
+          <label>Hesap yöneticisi bağlantısı</label>
+          <select name="account_manager_id">
+            <option value="">Hesap yöneticisi bağlantısı</option>
+            {% for item in account_managers or [] %}
+            <option value="{{ item.id }}" {% if row.account_manager_id is not none and row.account_manager_id == item.id %}selected{% endif %}>{{ item.full_name }}</option>
+            {% endfor %}
+          </select>
+        </div>
+        <div class="field">
+          <label><input type="checkbox" name="is_active" {% if row.is_active %}checked{% endif %} /> Aktif</label>
+        </div>
+        {% if row.role_code == 'teknik_ekip' %}
+        <div class="field srv-span-all">
+          <div class="muted">Atanan saha servisleri</div>
+          {% for sale in services or [] %}
+          <label style="display:inline-flex;gap:6px;margin:4px 10px 0 0">
+            <input type="checkbox" name="teknik_service_ids" value="{{ sale.id }}" {% if sale.teknik_user_id is not none and sale.teknik_user_id == row.id %}checked{% endif %} />
+            #{{ sale.id }} · {{ sale.status }}
+          </label>
           {% endfor %}
-        </select>
-      </div>
-      <div class="field">
-        <label>Partner bağlantısı</label>
-        <select name="partner_id">
-          <option value="">Partner bağlantısı</option>
-          {% for item in partners or [] %}
-          <option value="{{ item.id }}" {% if row.partner_id is not none and row.partner_id == item.id %}selected{% endif %}>{{ item.name }}</option>
-          {% endfor %}
-        </select>
-      </div>
-      <div class="field">
-        <label>Hesap yöneticisi bağlantısı</label>
-        <select name="account_manager_id">
-          <option value="">Hesap yöneticisi bağlantısı</option>
-          {% for item in account_managers or [] %}
-          <option value="{{ item.id }}" {% if row.account_manager_id is not none and row.account_manager_id == item.id %}selected{% endif %}>{{ item.full_name }}</option>
-          {% endfor %}
-        </select>
-      </div>
-      <div class="field">
-        <label><input type="checkbox" name="is_active" {% if row.is_active %}checked{% endif %} /> Aktif</label>
-        {% if not row.is_active %}<span class="muted">Onay bekliyor</span>{% endif %}
-      </div>
-      {% if row.role_code == 'teknik_ekip' %}
-      <div class="field srv-span-all">
-        <div class="muted">Atanan saha servisleri</div>
-        {% for sale in services or [] %}
-        <label style="display:inline-flex;gap:6px;margin:4px 10px 0 0">
-          <input type="checkbox" name="teknik_service_ids" value="{{ sale.id }}" {% if sale.teknik_user_id is not none and sale.teknik_user_id == row.id %}checked{% endif %} />
-          #{{ sale.id }} · {{ sale.status }}
-        </label>
-        {% endfor %}
-      </div>
-      {% endif %}
-      <div class="field">
-        <button class="btn ghost sm" type="submit">Kaydet</button>
-      </div>
-    </form>
-    <form method="post" action="/admin/users/{{ row.id }}/password" class="user-create-grid" style="margin-top:8px">
-      <div class="field">
-        <label>Yeni şifre</label>
-        <input name="password" type="password" required />
-      </div>
-      <div class="field">
-        <button class="btn sm" type="submit">Şifreyi sıfırla</button>
-      </div>
-    </form>
+        </div>
+        {% endif %}
+        <div class="field">
+          <button class="btn ghost sm" type="submit">Kaydet</button>
+        </div>
+      </form>
+      <form method="post" action="/admin/users/{{ row.id }}/password" class="user-create-grid" style="margin-top:8px">
+        <div class="field">
+          <label>Yeni şifre</label>
+          <input name="password" type="password" required />
+        </div>
+        <div class="field">
+          <button class="btn sm" type="submit">Şifreyi sıfırla</button>
+        </div>
+      </form>
+    </div>
   </section>
   {% else %}
   <p class="muted">Bu sekmede kullanıcı yok.</p>
   {% endfor %}
+  </div>
 </section>
 
 <style>
@@ -179,12 +200,23 @@
   }
   .user-tabs { background: #e2e8f0; padding: .25rem; border-radius: 10px; width: fit-content; }
   .user-tabs .pill-tab { border: 0; background: transparent; border-radius: 8px; }
+  .admin-tabs a.pill-tab { color: #111827; text-decoration: none; }
   .admin-tabs .pill-tab.active, .user-tabs .pill-tab.active { background: #eef2ff; color: #3730a3; border-color: #c7d2fe; }
+  .admin-tabs a.pill-tab.active { color: #3730a3; }
   .user-tabs .pill-tab.active { background: #fff; box-shadow: 0 1px 2px rgba(15,23,42,.1); }
   .user-create { border: 1px solid #e5e7eb; border-radius: 12px; padding: 14px; margin-bottom: 16px; background: #f8fafc; }
   .user-create h3 { margin: 0 0 6px; }
   .user-create-grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(180px, 1fr)); gap: 10px; align-items: end; }
-  .user-card { border-top: 1px solid #e5e7eb; padding-top: 12px; margin-top: 12px; }
+  .user-list { border: 1px solid #e5e7eb; border-radius: 12px; overflow: hidden; }
+  .user-card { border-top: 1px solid #e5e7eb; }
+  .user-card:first-child { border-top: 0; }
+  .user-row { display: flex; align-items: center; gap: 10px; padding: 10px 12px; }
+  .user-panel { padding: 0 12px 14px; }
+  .user-meta { margin: 0 0 10px; }
+  .tree-toggle {
+    width: 28px; height: 28px; border-radius: 8px; border: 1px solid #e5e7eb;
+    background: #fff; cursor: pointer; font-weight: 700; line-height: 1;
+  }
   .field label { display: block; font-size: .8rem; font-weight: 650; margin-bottom: 4px; }
 </style>
 <script>
@@ -202,5 +234,14 @@
       syncRoleFields();
     }
   })();
+  function toggleUserCard(panelId, button) {
+    const panel = document.getElementById(panelId);
+    if (!panel) return;
+    const open = panel.hasAttribute("hidden");
+    if (open) panel.removeAttribute("hidden");
+    else panel.setAttribute("hidden", "");
+    button.setAttribute("aria-expanded", open ? "true" : "false");
+    button.textContent = open ? "−" : "+";
+  }
 </script>
 {% endblock %}

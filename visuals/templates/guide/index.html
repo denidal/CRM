@@ -1,0 +1,359 @@
+{% extends "base.html" %}
+{% block content %}
+<div class="page-head">
+  <div>
+    <h1>Kullanım Kılavuzu</h1>
+    <div class="page-meta">
+      {% if guide_role == 'admin' %}Yönetici ekranları, kayıt akışı ve çalışma mantığı
+      {% elif guide_role == 'manager' %}Manager ekranları, müşteri ve servis işlemleri
+      {% else %}Teknik ekip kuyruğu, kurulum ve servis kartı
+      {% endif %}
+    </div>
+  </div>
+</div>
+
+{% if guide_role == 'admin' %}
+<div class="pill-tabs guide-tabs" id="guide-tabs">
+  <button type="button" class="pill-tab active" data-tab="genel">Genel bakış</button>
+  <button type="button" class="pill-tab" data-tab="musteri">Müşteriler</button>
+  <button type="button" class="pill-tab" data-tab="servis">Servisler</button>
+  <button type="button" class="pill-tab" data-tab="katalog">Katalog ve fiyat</button>
+  <button type="button" class="pill-tab" data-tab="kurulum">Kurulum</button>
+  <button type="button" class="pill-tab" data-tab="finans">Finans</button>
+  <button type="button" class="pill-tab" data-tab="btk">BTK</button>
+  <button type="button" class="pill-tab" data-tab="yonetim">Yönetim</button>
+  <button type="button" class="pill-tab" data-tab="mantik">Çalışma mantığı</button>
+</div>
+
+<section class="panel guide-panel active" data-panel="genel">
+  <h2>Sisteme nasıl girilir ve nereye bakılır</h2>
+  <p>Üst menü rolünüze göre açılır. Yönetici olarak Müşteri &amp; Servisler, Ürün &amp; Fiyat Kataloğu, BTK, Yönetim ve bu kılavuz görünür. Ana sayfa aktif müşteri, kurulumdaki servis, gelir ve vadesi geçmiş alacak özetini verir. Kartlara tıklayınca ilgili listeye gidersiniz.</p>
+  <ol>
+    <li>Günlük işe ana sayfadan veya Müşteri &amp; Servisler listesinden başlayın.</li>
+    <li>Bir kaydı açmak için müşteri adının yanındaki <strong>Kart</strong> düğmesini kullanın. Adres çubuğunda müşteri numarası yerine uzun bir müşteri kodu görünür; bu beklenen davranıştır.</li>
+    <li>Servis satırındaki bağlantı sizi servis kartına götürür. Statü, IP, kurulum tarihleri ve ticari alanlar oradadır.</li>
+    <li>Fiyat değişikliği katalogdan yapılır. Yeni satışlar katalogdaki güncel tutarı okur.</li>
+    <li>IP, partner, hesap yöneticisi, POP ve kullanıcı hesapları Yönetim altındadır.</li>
+  </ol>
+  <p>Kayıtlar birbirine bağlıdır: müşteri olmadan servis açılmaz, servis faturalamaya geçmeden gelir kesinleşmez, iptalde atanmış IP havuza döner. Bir alanı değiştirmeden önce hangi kartta olduğunuzu kontrol edin.</p>
+</section>
+
+<section class="panel guide-panel" data-panel="musteri">
+  <h2>Müşteriler nasıl bakılır</h2>
+  <p>Üst menüden <strong>Müşteri &amp; Servisler</strong>’e girin. Liste müşteri satırlarından oluşur. Satırın solundaki <strong>+</strong> lokasyonları ve servisleri açar. <strong>Kart</strong> müşteri kartını açar.</p>
+  <h3>Listeyi okumak</h3>
+  <ul>
+    <li>Kalın yazı otel veya işletme adıdır. Yanındaki rozet müşteri numarasıdır.</li>
+    <li>Firma unvanı satırın devamında soluk yazıyla durur.</li>
+    <li>Arama kutusu ad, unvan veya numaraya göre süzer. Excel düğmeleri müşteri ve servis listesini indirir.</li>
+  </ul>
+  <h3>Yeni müşteri</h3>
+  <ol>
+    <li><strong>+ Yeni Müşteri</strong> ile formu açın.</li>
+    <li>Otel/işletme adı, unvan, vergi veya kimlik bilgisi ve iletişim alanlarını doldurun.</li>
+    <li>Aynı vergi numarası veya aynı işletme adı ikinci kez kaydedilmez. Sistem uyarı verirse mevcut kartı açın.</li>
+    <li>Kayıttan sonra müşteri kartı açılır. Lokasyon eklemek için listedeki <strong>Yeni Lokasyon</strong> veya kart içindeki lokasyon bölümünü kullanın.</li>
+  </ol>
+  <h3>Müşteri kartında ne vardır</h3>
+  <ul>
+    <li>Temel bilgiler, yetkili, adres ve belgeler.</li>
+    <li><strong>Düzenle</strong> kart alanlarını açar. Kaydetmeden çıkarsanız değişiklik yazılmaz.</li>
+    <li>Zorunlu belgeler eksikse kart bunu gösterir. Belgeyi ilgili satırdan yükleyin.</li>
+    <li><strong>+ Yeni Servis / Sipariş</strong> bu müşteriye bağlı yeni satış formunu açar.</li>
+  </ul>
+  <p>Müşteri kartı kimlik ve sözleşme evidir. Hız, IP, kurulum ve faturalama servis kartındadır. Yanlış kartta arama yapmayın.</p>
+</section>
+
+<section class="panel guide-panel" data-panel="servis">
+  <h2>Servis nasıl açılır ve ilerletilir</h2>
+  <p>Servis, müşteriye satılan hattır. Her servisin bir hat numarası vardır. Statü yalnızca ileri gider: teklif → kurulum → handover → satış onayı → faturalama. İptal ayrı bir kapanıştır.</p>
+  <h3>Yeni servis</h3>
+  <ol>
+    <li>Müşteri kartından veya listeden <strong>Yeni Servis</strong> deyin.</li>
+    <li>Hizmet tipini ve katalog ürününü seçin. Fiyat katalogdan dolar; gerekirse satış anında kontrol edin.</li>
+    <li>Lokasyon, POP (ürün istiyorsa), faturalama şekli ve sözleşme tarihlerini girin.</li>
+    <li>Kaydı oluşturun. Servis önce teklif veya kurulum kuyruğuna düşer; seçilen akışa göre ilerler.</li>
+  </ol>
+  <h3>Servis kartında yapılacaklar</h3>
+  <ul>
+    <li>Üstte hat no, müşteri, ürün, hız, IP ve güncel statü durur.</li>
+    <li>Kurulum başlangıç, kurulum bitiş, handover kabul ve faturalama tarihleri ilgili geçişte dolar.</li>
+    <li>Statü geçmişi sayfalıdır. Kim, ne zaman, hangi notla ilerlettiğini oradan okursunuz.</li>
+    <li>Upgrade veya downgrade faturalama aşamasında ayı böler: eski fiyat ay başından geçiş gününe, yeni fiyat geçiş gününden ay sonuna yazılır.</li>
+    <li>İptal, ay başından iptal gününe kadar kıst hesaplar. Ceza ve donanım ayrı kalem kalır. Atanmış IP havuza döner.</li>
+  </ul>
+  <p>Ticari alanları yönetici ve manager görür. Teknik ekip kurulum kaydını görür; fiyat ve fatura alanları onlara kapalıdır.</p>
+</section>
+
+<section class="panel guide-panel" data-panel="katalog">
+  <h2>Ürün kataloğunda fiyat nasıl değiştirilir</h2>
+  <p>Üst menüden <strong>Ürün &amp; Fiyat Kataloğu</strong>’na girin. Bu ekranı yönetici düzenler. Manager ve partner fiyatları görür, kaydedemez.</p>
+  <ol>
+    <li>Katalog ürün gruplarına ayrılmıştır. İlgili grubu açın: internet hızları, hotspot paketleri, tek seferlik kalemler ve benzeri.</li>
+    <li>Değiştirmek istediğiniz satırdaki fiyat kutusunu bulun. Tutar TL olarak yazılır.</li>
+    <li>Birden fazla satırı aynı anda düzeltebilirsiniz. Sayfadan çıkmadan önce kaydetmeniz gerekir.</li>
+    <li><strong>Tüm Fiyatları Kaydet</strong> düğmesine basın. Kayıt başarılıysa yeni tutarlar katalogda kalır.</li>
+    <li>Yeni servis formunu açıp aynı ürünü seçerek fiyatın geldiğini kontrol edin.</li>
+  </ol>
+  <p>Katalog değişikliği geçmiş faturaları geriye dönük yeniden yazmaz. Açık bir servisin ticari tutarını değiştirmek için servis kartındaki upgrade/downgrade veya ilgili ticari işlemi kullanın. Yanlışlıkla boş bırakılan fiyat, yeni satışta sıfır veya eksik tutar üretir; kaydetmeden önce tüm zorunlu satırları gözden geçirin.</p>
+</section>
+
+<section class="panel guide-panel" data-panel="kurulum">
+  <h2>Kurulum kuyruğu ve atama</h2>
+  <p>Kurulumdaki işler teknik ekibe aittir. Yönetici ve manager bir kaydı belirli bir teknik kullanıcıya atayabilir. Teknik personel boştaki kurulum kaydını kendi üzerine alabilir.</p>
+  <ol>
+    <li>Servis kartını açın. Statü kurulumdaysa atama veya üzerine alma alanı görünür.</li>
+    <li>Yönetici olarak teknik kullanıcıyı seçip atayın. Atanan kişi kaydı düzenleyebilir ve ilerletebilir.</li>
+    <li>Teknik ekip kurulumu bitirince kaydı handover’a taşır. Tarih alanları bu geçişte dolar.</li>
+    <li>Handover kabulünden sonra satış onayı ve faturalama ticari tarafta devam eder.</li>
+  </ol>
+  <p>Teknik kullanıcı başka birinin üzerine alınmış kurulumu değiştiremez. Kuyrukta sahipsiz duran kurulum kaydı, teknik ekibin üzerine alabileceği kayıttır. Yönetim → Kullanıcılar’da teknik kartını açarak o kişiye bağlı saha servislerini de işaretleyebilirsiniz.</p>
+</section>
+
+<section class="panel guide-panel" data-panel="finans">
+  <h2>Finans ve faturalama</h2>
+  <p>Faturalama, servis statüsü faturalamaya geçtikten sonra anlam kazanır. Ana sayfadaki gelir kartları aktif ve bekleyen tutarları ayırır.</p>
+  <ul>
+    <li>Aylık faturalamada dönem, servisin faturalama şekline göre hesaplanır.</li>
+    <li>Ay içi hız değişiminde kıst uygulanır. İptalde kullanılan gün kadar tutar yazılır.</li>
+    <li>Fatura formunda ürün seçilince katalog fiyatı gelir. Gerekirse satır tutarı ayrıca düzeltilebilir.</li>
+    <li>Vadesi geçmiş alacak ana sayfada ayrı görünür. Tahsilat ve kasa kayıtları finans ekranlarındadır.</li>
+  </ul>
+  <p>Fiyat uyuşmazlığında önce katalogdaki güncel tutarı, sonra servis kartındaki satış fiyatını, en son fatura satırını kontrol edin. Üçü farklı kaynaklardır.</p>
+</section>
+
+<section class="panel guide-panel" data-panel="btk">
+  <h2>BTK ekranları</h2>
+  <p>BTK yalnızca yöneticiye açıktır. Dört sekme vardır.</p>
+  <ul>
+    <li><strong>Abone Rehber:</strong> hat no, müşteri, abone, kimlik/vergi, hat durumu ve tarihler. Müşteri adı müşteri kartını açar. <strong>Aç</strong> ilgili servis kartını açar. Hat yoksa ve müşteri kodu varsa müşteri kartına gider.</li>
+    <li><strong>ISS Oturum:</strong> RADIUS oturumları. RADIUS kapalıysa liste boş kalır; bu bir kayıt silinmesi değildir.</li>
+    <li><strong>BTK Logları:</strong> üretilen abone ve hareket dosyaları. FTP/SFTP tanımlı değilse dosyalar yerel klasörde durur.</li>
+    <li><strong>IP Blok Logları:</strong> BTK’ya bildirilen IP blokları ve tarih pencereleri.</li>
+  </ul>
+  <p>Yönetim’deki IP havuzu ile BTK IP blokları ayrı kayıtlardır. Havuzdaki adres Açık veya Kapalı görünür. Bir BTK bloğunun tarih penceresi dışındaysa o bloğa denk gelen havuz adresleri kapalı tutulur. Pencere açılınca veya blok kalkınca, yalnızca bu kural yüzünden kapanmış adresler yeniden açılır. Elle kapatılmış bir adresi bu kural kendiliğinden açmaz.</p>
+</section>
+
+<section class="panel guide-panel" data-panel="yonetim">
+  <h2>Yönetim sekmeleri</h2>
+  <p>Yönetim’de IP Havuzu, Account Managers, Partners, Tedarikçiler, POP’lar ve Kullanıcılar yan yana durur. Hangi sekmede olursanız olun yalnızca o sekme mavi görünür.</p>
+  <h3>IP Havuzu</h3>
+  <p>Adresler Açık ve Kapalı diye ayrılır. Açık adres yeni atamaya hazırdır. Atanmış, rezerve veya bırakılmış adres Kapalı listededir. Yeni IP veya blok eklemek için alttaki kutuyu kullanın.</p>
+  <h3>Master kayıtlar</h3>
+  <p>Hesap yöneticisi, partner, tedarikçi ve POP kayıtları kendi sekmelerinden eklenir ve düzeltilir. Manager kullanıcısı bir hesap yöneticisi kaydına, partner kullanıcısı bir partner kaydına bağlanır. Bağlantı yoksa o rol kendi müşteri kapsamını göremez.</p>
+  <h3>Kullanıcılar</h3>
+  <ol>
+    <li>Kullanıcılar’a girince Tümü, Admin, Manager, Partners ve Teknik Ekip alt sekmeleri açılır.</li>
+    <li>Listede yalnızca kullanıcı adı ve görev görünür. Satırdaki <strong>+</strong> kartı açar.</li>
+    <li>Açık kartta ad, e-posta, rol, bağlantılar ve aktiflik düzenlenir. Kaydet ile yazılır.</li>
+    <li>Şifre ayrı formdan sıfırlanır. Yeni şifreyi kullanıcıya siz iletirsiniz.</li>
+    <li>Yeni kayıt için üstteki formda ad, kullanıcı adı, şifre ve rol zorunludur. Partner için partner kaydı, manager için hesap yöneticisi kaydı seçilir.</li>
+    <li>Onay bekleyen hesaplar pasif durur. Aktif kutusunu işaretleyip kaydedince giriş açılır.</li>
+  </ol>
+</section>
+
+<section class="panel guide-panel" data-panel="mantik">
+  <h2>Çalışma mantığı</h2>
+  <p>CRM üç katman üzerine kuruludur: kimlik, hat ve para. Kimlik müşteri kartıdır. Hat servis kaydıdır. Para katalog, faturalama şekli ve fatura satırıdır. Bir işi düzeltirken önce hangi katmanda olduğunuzu seçin.</p>
+  <h3>Kayıt nasıl doğar</h3>
+  <ol>
+    <li>Müşteri oluşturulur. Sistem müşteri numarası ve dışarıya açık müşteri kodu üretir. Kart adresi bu kodu kullanır.</li>
+    <li>Müşteriye lokasyon eklenir. Servis bir lokasyona bağlanabilir.</li>
+    <li>Servis açılır. Katalog ürünü fiyatı getirir. Hat numarası Luhn kontrollü 10 haneli üretilir.</li>
+    <li>Servis yaşam döngüsünde ilerler. Her geçiş statü geçmişine yazılır. Geriye statü atlanmaz.</li>
+    <li>Faturalama başlayınca gelir hesapları bu servisi aktif sayar.</li>
+  </ol>
+  <h3>Statü ne işe yarar</h3>
+  <ul>
+    <li><strong>Teklif:</strong> satış henüz sahaya inmemiştir.</li>
+    <li><strong>Kurulum:</strong> teknik ekip işi görür. Atama veya üzerine alma bu aşamadadır.</li>
+    <li><strong>Handover:</strong> saha işi bitmiş, kabul beklenir.</li>
+    <li><strong>Satış onayı:</strong> ticari taraf kaydı kontrol eder.</li>
+    <li><strong>Faturalama:</strong> hat canlı kabul edilir, IP ve gelir bağlanır.</li>
+    <li><strong>İptal:</strong> hat kapanır, kıst yazılır, IP havuza döner.</li>
+  </ul>
+  <h3>Yetki nasıl ayrılır</h3>
+  <ul>
+    <li>Yönetici her kaydı, kataloğu, BTK’yı ve Yönetim’i görür.</li>
+    <li>Manager kendi hesap yöneticisi kapsamındaki müşteri ve servisleri görür; kurulumu atar; kataloğu okur.</li>
+    <li>Partner kendi partner kaydına bağlı müşterileri görür ve müşteri açabilir.</li>
+    <li>Teknik ekip kurulum kuyruğunu ve üzerine aldığı servisleri görür. Fiyat, fatura, katalog, BTK ve Yönetim kapalıdır.</li>
+  </ul>
+  <h3>IP nasıl yürür</h3>
+  <p>Havuzdaki Açık adres servise atanabilir. Atama adresi Kapalı yapar. İptal veya bırakma adresi yeniden kullanılabilir hale getirir. BTK bloğunun tarih penceresi, havuzdaki denk adresleri ayrıca kapatıp açabilir. İki listeyi karıştırmayın: havuz operasyon içindir, BTK bloğu bildirim içindir.</p>
+  <h3>Fiyat nasıl yürür</h3>
+  <p>Katalog kaynak listedir. Satış anında seçilen ürünün fiyatı servise yazılır. Sonradan katalog fiyatını değiştirmek eski servisin yazılı tutarını kendiliğinden değiştirmez. Ay içi değişiklik kıst ile hesaplanır. Fatura satırı katalogdan dolabilir, sonra elle düzeltilebilir.</p>
+  <h3>Bir sorun gördüğünüzde sıra</h3>
+  <ol>
+    <li>Doğru müşteri kartında mısınız? Adres çubuğundaki kod o müşteriye ait olmalı.</li>
+    <li>Doğru servis kartında mısınız? Hat no ve statü beklediğiniz kayıtla aynı olmalı.</li>
+    <li>Statü geçmişinde son geçişi okuyun. Tarih veya kişi eksikse geçiş yarım kalmış olabilir.</li>
+    <li>Fiyat için katalog, servis tutarı ve fatura satırını ayrı ayrı bakın.</li>
+    <li>IP için önce servisteki adresi, sonra Yönetim havuzundaki Açık/Kapalı durumunu, en son BTK blok tarihini kontrol edin.</li>
+    <li>Kullanıcı bir ekranı göremiyorsa rolünü ve partner veya hesap yöneticisi bağlantısını Kullanıcılar kartından kontrol edin.</li>
+  </ol>
+</section>
+
+{% elif guide_role == 'manager' %}
+<div class="pill-tabs guide-tabs" id="guide-tabs">
+  <button type="button" class="pill-tab active" data-tab="genel">Genel bakış</button>
+  <button type="button" class="pill-tab" data-tab="musteri">Müşteriler</button>
+  <button type="button" class="pill-tab" data-tab="servis">Servisler</button>
+  <button type="button" class="pill-tab" data-tab="katalog">Katalog</button>
+  <button type="button" class="pill-tab" data-tab="kurulum">Kurulum atama</button>
+  <button type="button" class="pill-tab" data-tab="mantik">Çalışma mantığı</button>
+</div>
+
+<section class="panel guide-panel active" data-panel="genel">
+  <h2>Manager olarak ne görürsünüz</h2>
+  <p>Üst menüde Müşteri &amp; Servisler, Ürün &amp; Fiyat Kataloğu ve bu kılavuz vardır. BTK ve Yönetim yöneticiye aittir. Gördüğünüz müşteriler, hesabınıza bağlı hesap yöneticisi kapsamındadır.</p>
+  <ol>
+    <li>Ana sayfa kendi kapsamınızdaki müşteri, servis ve gelir özetini verir.</li>
+    <li>Müşteri listesinde <strong>Kart</strong> ile müşteri kartını açın.</li>
+    <li>Servis satırından servis kartına geçin. Statü, tarihler ve ticari alanlar oradadır.</li>
+    <li>Kurulumdaki bir işi teknik ekibe atayabilirsiniz.</li>
+    <li>Katalog fiyatlarını okursunuz. Fiyat değişikliği yöneticidedir.</li>
+  </ol>
+</section>
+
+<section class="panel guide-panel" data-panel="musteri">
+  <h2>Müşteriler nasıl bakılır</h2>
+  <p><strong>Müşteri &amp; Servisler</strong> listesinde yalnızca sizin kapsamınızdaki kayıtlar durur. Satırdaki <strong>+</strong> lokasyon ve servisleri açar. <strong>Kart</strong> müşteri kartını açar.</p>
+  <ul>
+    <li>Kartta unvan, yetkili, belgeler ve bağlı servisler vardır. Düzenle ile kart alanlarını güncellersiniz.</li>
+    <li>Yeni servis, müşteri kartındaki <strong>+ Yeni Servis / Sipariş</strong> ile açılır.</li>
+    <li>Aradığınız müşteri listede yoksa kayıt başka bir hesap yöneticisine bağlı olabilir. Bunu yönetici Kullanıcılar ve müşteri kartından kontrol eder.</li>
+  </ul>
+  <p>Müşteri kartı kimlik içindir. Hız, IP ve kurulum servis kartındadır.</p>
+</section>
+
+<section class="panel guide-panel" data-panel="servis">
+  <h2>Servis kartında ne yapılır</h2>
+  <p>Servis tekliften faturalamaya doğru ilerler. Manager ticari alanları görür ve kaydı ilerletebilir. İptal, upgrade ve downgrade faturalama kurallarına bağlıdır.</p>
+  <ol>
+    <li>Servis kartını açın. Hat no, ürün, hız, fiyat ve statüyü kontrol edin.</li>
+    <li>Eksik ticari alanı düzeltin ve kaydedin.</li>
+    <li>Kurulum bittiyse handover ve satış onayı adımlarını izleyin.</li>
+    <li>Faturalama başladıktan sonra hız değişiminde kıst uygulanır. İptalde IP boşa çıkar.</li>
+    <li>Statü geçmişinden son işlemi okuyun.</li>
+  </ol>
+</section>
+
+<section class="panel guide-panel" data-panel="katalog">
+  <h2>Katalog nasıl okunur</h2>
+  <p><strong>Ürün &amp; Fiyat Kataloğu</strong> güncel liste fiyatlarını gösterir. Manager bu ekranda fiyat kaydedemez. Yeni serviste ürün seçince bu listedeki tutar forma gelir.</p>
+  <p>Müşteriye verilen fiyat katalogdan farklıysa servis kartındaki satış tutarını kontrol edin. Katalogdaki bir satırın değişmesi gerekiyorsa yöneticiye bildirin; yönetici katalogda fiyatı güncelleyip kaydeder.</p>
+</section>
+
+<section class="panel guide-panel" data-panel="kurulum">
+  <h2>Kurulum nasıl atanır</h2>
+  <ol>
+    <li>Kurulumdaki servis kartını açın.</li>
+    <li>Teknik ekip kullanıcısını seçip atayın.</li>
+    <li>Atanan kişi kurulumu yürütür ve handover’a taşır.</li>
+    <li>Sahipsiz kurulum kaydını teknik personel kendi üzerine de alabilir. Siz atadıysanız kayıt o kişide kalır.</li>
+  </ol>
+  <p>Yanlış kişiye giden işi servis kartından yeniden kontrol edin. Teknik kullanıcı fiyat alanını görmez; ticari soruyu siz veya yönetici kapatır.</p>
+</section>
+
+<section class="panel guide-panel" data-panel="mantik">
+  <h2>Çalışma mantığı</h2>
+  <p>Müşteri kartı kimliği tutar. Servis kartı hattı tutar. Katalog liste fiyatını tutar. Siz bu üçünü kendi müşteri kapsamınızda izlersiniz.</p>
+  <ul>
+    <li>Yeni iş müşteri kartından servis açılarak başlar.</li>
+    <li>Kurulum teknik ekiptedir; atamayı siz veya yönetici yapar.</li>
+    <li>Handover ve satış onayından sonra faturalama başlar.</li>
+    <li>Kapsamınız dışındaki müşteri size görünmez. Bu bir silinme değildir; hesap yöneticisi bağlantısı farklıdır.</li>
+  </ul>
+</section>
+
+{% else %}
+<div class="pill-tabs guide-tabs" id="guide-tabs">
+  <button type="button" class="pill-tab active" data-tab="genel">Genel bakış</button>
+  <button type="button" class="pill-tab" data-tab="kuyruk">Kurulum kuyruğu</button>
+  <button type="button" class="pill-tab" data-tab="kart">Servis kartı</button>
+  <button type="button" class="pill-tab" data-tab="musteri">Müşteri kartı</button>
+  <button type="button" class="pill-tab" data-tab="mantik">Çalışma mantığı</button>
+</div>
+
+<section class="panel guide-panel active" data-panel="genel">
+  <h2>Teknik ekip olarak ne görürsünüz</h2>
+  <p>Üst menüde Müşteri &amp; Servisler ve bu kılavuz vardır. Katalog, BTK ve Yönetim size kapalıdır. Listede kurulum kuyruğunuz ve üzerinize alınmış servisler durur.</p>
+  <ol>
+    <li>Ana sayfa veya müşteri listesinden size açık kayıtlara girin.</li>
+    <li>Kurulumdaki sahipsiz kaydı servis kartından üzerinize alın.</li>
+    <li>Kurulum tarihlerini ve saha notunu işleyin.</li>
+    <li>İş bitince kaydı handover’a ilerletin.</li>
+  </ol>
+  <p>Fiyat, fatura ve sözleşme tutarı bu rolde görünmez. Ticari bir soru için manager veya yöneticiye dönün.</p>
+</section>
+
+<section class="panel guide-panel" data-panel="kuyruk">
+  <h2>Kuyruk nasıl kullanılır</h2>
+  <ul>
+    <li>Statüsü kurulum olan ve henüz kimseye atanmamış kayıt kuyruktadır. Kartta üzerine alma düğmesi çıkar.</li>
+    <li>Üzerinize aldığınız kaydı siz düzenlersiniz. Başkasının aldığı kaydı değiştiremezsiniz.</li>
+    <li>Yönetici veya manager kaydı size atamışsa kuyruktan ayrıca almanıza gerek yoktur; kart zaten sizde açılır.</li>
+    <li>Kurulum bitmeden kaydı ilerletmeyin. Eksik tarih veya saha bilgisi sonraki adımı bozar.</li>
+  </ul>
+</section>
+
+<section class="panel guide-panel" data-panel="kart">
+  <h2>Servis kartında ne yapılır</h2>
+  <ol>
+    <li>Kartı açın. Müşteri, lokasyon, ürün ve hat durumunu okuyun.</li>
+    <li>Kayıt sizde değilse ve kuyruktaysa önce üzerinize alın.</li>
+    <li>Kurulum başlangıç tarihini işe başladığınız gün yazın.</li>
+    <li>Saha işi bitince kurulum tamamlanma tarihini yazın ve kaydı handover’a taşıyın.</li>
+    <li>Statü geçmişinden önceki notları kontrol edin. Aynı işi ikinci kez ilerletmeyin.</li>
+  </ol>
+  <p>IP ataması ve ticari onay sonraki aşamalardadır. Kartta görmediğiniz bir fiyat alanı yetki dışıdır; hata değildir.</p>
+</section>
+
+<section class="panel guide-panel" data-panel="musteri">
+  <h2>Müşteri kartına nasıl bakılır</h2>
+  <p>Listede size açık müşteriler durur. <strong>Kart</strong> müşteri kartını açar. Kartta adres, yetkili ve servis bağlantıları vardır. Teknik ekip müşteri kartını düzenlemez. Lokasyon ve iletişim bilgisine kurulum için bakarsınız; değişiklik gerekiyorsa manager veya yöneticiye iletin.</p>
+  <p>Müşteri adresi ile servis lokasyonu farklı olabilir. Sahaya çıkmadan önce servis kartındaki lokasyonu esas alın.</p>
+</section>
+
+<section class="panel guide-panel" data-panel="mantik">
+  <h2>Çalışma mantığı</h2>
+  <p>Sizin işiniz hattı sahada kurmak ve kaydı handover’a teslim etmektir. Müşteri kimliği müşteri kartındadır. Yapılacak iş servis kartındadır.</p>
+  <ol>
+    <li>Kuyruktaki kurulum kaydını görün.</li>
+    <li>Kaydı üzerinize alın veya size atanmış kartı açın.</li>
+    <li>Kurulum bilgilerini işleyin.</li>
+    <li>Handover’a geçirin. Bundan sonrası ticari kabul ve faturalamadır.</li>
+  </ol>
+  <p>Bir kaydı göremiyorsanız ya başka bir teknisyene aittir ya da statüsü kurulum dışındadır. Listeyi yenileyip servis statüsünü kontrol edin.</p>
+</section>
+{% endif %}
+
+<style>
+  .guide-tabs { display: flex; gap: .35rem; flex-wrap: wrap; margin: 0 0 14px; }
+  .guide-tabs .pill-tab {
+    border: 1px solid #e5e7eb; background: #fff; border-radius: 999px;
+    padding: .4rem .8rem; font-weight: 650; cursor: pointer; color: #111827;
+  }
+  .guide-tabs .pill-tab.active { background: #eef2ff; color: #3730a3; border-color: #c7d2fe; }
+  .guide-panel { display: none; }
+  .guide-panel.active { display: block; }
+  .guide-panel h2 { margin-top: 0; }
+  .guide-panel h3 { margin: 1.1rem 0 .4rem; }
+  .guide-panel p, .guide-panel li { line-height: 1.55; }
+  .guide-panel ol, .guide-panel ul { padding-left: 1.2rem; }
+</style>
+{% endblock %}
+{% block scripts %}
+<script>
+  (function () {
+    const tabs = document.querySelectorAll("#guide-tabs .pill-tab");
+    const panels = document.querySelectorAll(".guide-panel");
+    function show(name) {
+      tabs.forEach((tab) => tab.classList.toggle("active", tab.dataset.tab === name));
+      panels.forEach((panel) => panel.classList.toggle("active", panel.dataset.panel === name));
+    }
+    tabs.forEach((tab) => tab.addEventListener("click", () => show(tab.dataset.tab)));
+  })();
+</script>
+{% endblock %}

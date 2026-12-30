@@ -35,6 +35,11 @@
             >Yönetim</a
           >
           {% endif %}
+          {% if current_role in ['admin', 'acc_mnger', 'teknik_ekip'] or (current_user.role_id in [1, 3, 4]) %}
+          <a class="nav-link {% if path.startswith('/kilavuz') %}active{% endif %}" href="/kilavuz"
+            >Kullanım Kılavuzu</a
+          >
+          {% endif %}
         </nav>
         {% endif %}
         <div class="topbar-right">

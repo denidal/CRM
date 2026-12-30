@@ -4011,3 +4011,26 @@ def contracts_page(
         },
     )
 
+
+@router.get("/kilavuz", response_class=HTMLResponse)
+def usage_guide(request: Request):
+    from system.auth.rbac import is_admin, is_manager, is_teknik
+
+    user = _page_user(request)
+    if not (is_admin(user) or is_manager(user) or is_teknik(user)):
+        return _forbidden("Kullanım kılavuzu bu rol için kapalı.")
+    if is_admin(user):
+        guide_role = "admin"
+    elif is_manager(user):
+        guide_role = "manager"
+    else:
+        guide_role = "teknik"
+    return templates.TemplateResponse(
+        request,
+        "guide/index.html",
+        {
+            "title": "Kullanım Kılavuzu",
+            "guide_role": guide_role,
+        },
+    )
+
