@@ -3168,6 +3168,12 @@ async def service_commercial_change(
     except ValueError as exc:
         db.rollback()
         return RedirectResponse(f"/services/{service_id}?error={quote(str(exc))}", status_code=303)
+    except Exception:
+        db.rollback()
+        return RedirectResponse(
+            f"/services/{service_id}?error={quote('Ticari değişiklik kaydedilemedi')}",
+            status_code=303,
+        )
     return RedirectResponse(f"/services/{service_id}?saved=1#commercial-actions", status_code=303)
 
 

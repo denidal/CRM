@@ -36,14 +36,70 @@ def _add_columns(conn, table: str, columns: list[tuple[str, str]]) -> None:
         conn.execute(text(f"ALTER TABLE {table} ADD COLUMN IF NOT EXISTS {name} {ddl}"))
 
 
+_PRODUCT_KNOWN_COLUMNS = {
+    "id",
+    "product_id",
+    "product_name",
+    "description",
+    "price",
+    "currency",
+    "vat_rate",
+    "image_url",
+    "created_at",
+    "billing_type",
+    "speed_or_capacity_option",
+    "table_reference",
+    "l1_servis_adi",
+    "requires_pop",
+    "requires_p2p_link",
+    "requires_b_ucu",
+    "requires_circuit_type",
+    "full_form",
+}
+
+
+def _product_columns(conn) -> set[str]:
+    rows = conn.execute(
+        text(
+            "SELECT column_name FROM information_schema.columns "
+            "WHERE table_schema = current_schema() AND table_name = 'products'"
+        )
+    ).all()
+    return {row[0] for row in rows}
+
+
+def _legacy_product_label_column(columns: set[str]) -> str | None:
+    extras = [
+        col
+        for col in columns
+        if col not in _PRODUCT_KNOWN_COLUMNS and str(col).replace("_", "").isalnum()
+    ]
+    if len(extras) == 1:
+        return extras[0]
+    return None
+
+
 def _seed_products(conn) -> None:
+    columns = _product_columns(conn)
+    label_sql = "product_name" if "product_name" in columns else None
+    if label_sql is None:
+        legacy = _legacy_product_label_column(columns)
+        label_sql = legacy
     for l1_name, rule in L1_CATALOG_RULES.items():
-        existing = conn.execute(
-            text(
-                "SELECT id FROM products WHERE l1_servis_adi = :l1 OR product_name = :l1 LIMIT 1"
-            ),
-            {"l1": l1_name},
-        ).first()
+        if label_sql:
+            existing = conn.execute(
+                text(
+                    "SELECT id FROM products WHERE l1_servis_adi = :l1 OR "
+                    + label_sql
+                    + " = :l1 LIMIT 1"
+                ),
+                {"l1": l1_name},
+            ).first()
+        else:
+            existing = conn.execute(
+                text("SELECT id FROM products WHERE l1_servis_adi = :l1 LIMIT 1"),
+                {"l1": l1_name},
+            ).first()
         billing = "tek seferlik" if "tek" in str(rule.get("billing") or "").casefold() else "aylık"
         values = {
             "product_name": l1_name,
@@ -77,19 +133,47 @@ def _seed_products(conn) -> None:
                 {**values, "id": existing[0]},
             )
         else:
+            insert_cols = [
+                "product_name",
+                "billing_type",
+                "speed_or_capacity_option",
+                "table_reference",
+                "l1_servis_adi",
+                "requires_pop",
+                "requires_p2p_link",
+                "requires_b_ucu",
+                "requires_circuit_type",
+                "full_form",
+                "price",
+                "currency",
+                "vat_rate",
+            ]
+            insert_vals = [
+                ":product_name",
+                ":billing_type",
+                ":speed",
+                ":table_reference",
+                ":l1_servis_adi",
+                ":requires_pop",
+                ":requires_p2p_link",
+                ":requires_b_ucu",
+                ":requires_circuit_type",
+                ":full_form",
+                "0",
+                "'TRY'",
+                "20",
+            ]
+            legacy = _legacy_product_label_column(columns)
+            if legacy:
+                insert_cols.insert(0, legacy)
+                insert_vals.insert(0, ":product_name")
             conn.execute(
                 text(
-                    """
-                    INSERT INTO products (
-                      name, product_name, billing_type, speed_or_capacity_option, table_reference,
-                      l1_servis_adi, requires_pop, requires_p2p_link, requires_b_ucu,
-                      requires_circuit_type, full_form, price, currency, vat_rate
-                    ) VALUES (
-                      :product_name, :product_name, :billing_type, :speed, :table_reference,
-                      :l1_servis_adi, :requires_pop, :requires_p2p_link, :requires_b_ucu,
-                      :requires_circuit_type, :full_form, 0, 'TRY', 20
-                    )
-                    """
+                    "INSERT INTO products ("
+                    + ", ".join(insert_cols)
+                    + ") VALUES ("
+                    + ", ".join(insert_vals)
+                    + ")"
                 ),
                 values,
             )

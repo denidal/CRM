@@ -32,6 +32,37 @@ from system.services.status_email_service import StatusEmailService
 
 logger = logging.getLogger(__name__)
 VALID_STATUS_KEYS = {k for k, _ in SERVICE_STATUSES}
+_PRODUCT_KNOWN_COLUMNS = {
+    "id",
+    "product_id",
+    "product_name",
+    "description",
+    "price",
+    "currency",
+    "vat_rate",
+    "image_url",
+    "created_at",
+    "billing_type",
+    "speed_or_capacity_option",
+    "table_reference",
+    "l1_servis_adi",
+    "requires_pop",
+    "requires_p2p_link",
+    "requires_b_ucu",
+    "requires_circuit_type",
+    "full_form",
+}
+
+
+def _legacy_product_label_column(columns: set[str]) -> str | None:
+    extras = [
+        col
+        for col in columns
+        if col not in _PRODUCT_KNOWN_COLUMNS and col.replace("_", "").isalnum()
+    ]
+    if len(extras) == 1:
+        return extras[0]
+    return None
 
 
 def _parse_estimated_install_date(raw_est_date: Any) -> date | None:
@@ -1260,13 +1291,38 @@ class ServiceSaleService:
         )
         return sale
 
+    def _products_match_sql(self) -> str | None:
+        from sqlalchemy import inspect
+
+        inspector = inspect(self.db.get_bind())
+        if not inspector.has_table("products"):
+            return None
+        columns = {col["name"] for col in inspector.get_columns("products")}
+        select_parts = ["id"]
+        if "product_name" in columns:
+            select_parts.append("product_name")
+        else:
+            legacy = _legacy_product_label_column(columns)
+            if legacy:
+                select_parts.append(f"{legacy} AS product_name")
+            else:
+                select_parts.append("NULL AS product_name")
+        if "speed_or_capacity_option" in columns:
+            select_parts.append("speed_or_capacity_option")
+        else:
+            select_parts.append("NULL AS speed_or_capacity_option")
+        return "SELECT " + ", ".join(select_parts) + " FROM products"
+
     def _match_product_id(self, display_name: str, speed: str) -> int | None:
-        rows = self.db.execute(
-            text(
-                "SELECT id, COALESCE(product_name, name) AS product_name, speed_or_capacity_option "
-                "FROM products"
-            )
-        ).mappings().all()
+        sql = self._products_match_sql()
+        if not sql:
+            return None
+        try:
+            rows = self.db.execute(text(sql)).mappings().all()
+        except Exception as exc:
+            logger.warning("Ürün kataloğu okunamadı: %s", exc)
+            self.db.rollback()
+            raise ValueError("Ürün kataloğu okunamadı.") from exc
         speed_key = (speed or "").strip().casefold()
         display_key = (display_name or "").strip().casefold()
         for row in rows:

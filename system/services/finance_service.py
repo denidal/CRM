@@ -56,9 +56,10 @@ class FinanceService:
         return self.repo.list_products()
 
     def create_product(self, payload: dict[str, Any]):
+        label = payload.get("product_name") or payload.get("name")
         return self.repo.create_product(
             {
-                "name": payload["name"],
+                "product_name": label,
                 "description": payload.get("description"),
                 "price": Decimal(str(payload["price"])),
                 "currency": payload.get("currency") or "TRY",
