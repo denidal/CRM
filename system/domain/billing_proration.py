@@ -37,3 +37,61 @@ def cancellation_amount(monthly: float, cancel_on: date) -> dict[str, float | in
         "used_days": used,
         "total": amount,
     }
+
+
+def _money(value: float | int | str) -> str:
+    return f"{float(value):.2f}"
+
+
+def format_split_billing_note(
+    result: dict[str, float | int],
+    *,
+    kind: str,
+    currency: str = "TL",
+) -> str:
+    days = int(result["days_in_month"])
+    old_days = int(result["old_days"])
+    new_days = int(result["new_days"])
+    change = "Upgrade" if kind == "upgrade" else "Downgrade"
+    return (
+        f"{change}: bu ay {days} gün. "
+        f"Eski hız ayın ilk {old_days} günü için {_money(result['old_amount'])} {currency}. "
+        f"Yeni hız ayın kalan {new_days} günü için {_money(result['new_amount'])} {currency}. "
+        f"Bu ayın faturalama toplamı {_money(result['total'])} {currency}."
+    )
+
+
+def format_cancel_billing_note(
+    result: dict[str, float | int],
+    *,
+    currency: str = "TL",
+) -> str:
+    days = int(result["days_in_month"])
+    used = int(result["used_days"])
+    left = max(0, days - used)
+    return (
+        f"İptal: bu ay {days} gün. "
+        f"İptal gününe kadar {used} gün kullanıldı. "
+        f"Ayın kalan {left} günü faturalanmaz. "
+        f"Bu ayın faturalama toplamı {_money(result['total'])} {currency}. "
+        f"Ceza ve donanım ayrı kalır."
+    )
+
+
+def billing_summary_for_sale(sale) -> str | None:
+    kind = (getattr(sale, "commercial_change_type", None) or "").strip()
+    currency = getattr(sale, "para_birimi", None) or "TL"
+    change_date = getattr(sale, "commercial_change_date", None) or getattr(sale, "faturalama_tarihi", None)
+    if kind in {"upgrade", "downgrade"} and getattr(sale, "previous_fiyat", None) is not None and change_date:
+        result = split_month_amount(
+            float(sale.previous_fiyat),
+            float(getattr(sale, "fiyat", None) or 0),
+            change_date,
+        )
+        if getattr(sale, "prorated_amount", None) is not None or getattr(sale, "billing_proration_note", None):
+            return format_split_billing_note(result, kind=kind, currency=currency)
+    if kind == "iptal" and change_date and getattr(sale, "prorated_amount", None) is not None:
+        result = cancellation_amount(float(getattr(sale, "fiyat", None) or 0), change_date)
+        return format_cancel_billing_note(result, currency=currency)
+    note = (getattr(sale, "billing_proration_note", None) or "").strip()
+    return note or None

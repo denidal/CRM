@@ -177,6 +177,10 @@
       </form>
       <form method="post" action="/admin/users/{{ row.id }}/password" class="user-create-grid" style="margin-top:8px">
         <div class="field">
+          <label>Giriş e-postası</label>
+          <input name="email" type="email" value="{{ row.email or '' }}" />
+        </div>
+        <div class="field">
           <label>Yeni şifre</label>
           <input name="password" type="password" required />
         </div>

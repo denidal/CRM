@@ -43,6 +43,17 @@ COMPANY_NAME = os.getenv("COMPANY_NAME") or os.getenv("BTK_OPERATOR_NAME") or "C
 TEMPLATES_DIR = Path(__file__).resolve().parents[1] / "templates"
 templates = Jinja2Templates(directory=str(TEMPLATES_DIR))
 templates.env.filters["short_status_note"] = short_status_note
+
+
+def _logo_version() -> int:
+    logo_path = Path(__file__).resolve().parents[2] / "logo.png"
+    try:
+        return int(logo_path.stat().st_mtime)
+    except OSError:
+        return 0
+
+
+templates.env.globals["logo_version"] = _logo_version
 router = APIRouter()
 
 MUSTERI_TIPLERI = [
@@ -2237,8 +2248,17 @@ def _catalog_change_options(db: Session, sale) -> list[dict[str, object]]:
                 speed = raw[len(prefix):]
                 label = f"{speed} Mbps" if speed.isdigit() else speed.replace("_", " ")
                 options.append({"label": label, "price": float(value)})
-    options.sort(key=lambda item: str(item["label"]))
+    from system.domain.capacity import capacity_rank
+
+    options.sort(key=lambda item: (capacity_rank(str(item["label"])) is None, capacity_rank(str(item["label"])) or 0, str(item["label"])))
     return options
+
+
+def _capacity_change_options(db: Session, sale, direction: str) -> list[dict[str, object]]:
+    from system.domain.capacity import filter_capacity_options
+
+    current = getattr(sale, "internet_hiz", None) or getattr(sale, "paket_adi", None) or getattr(sale, "servis_gosterim_adi", None)
+    return filter_capacity_options(_catalog_change_options(db, sale), current, direction=direction)
 
 
 def _status_history_context(db: Session, request: Request, service_id: int) -> dict[str, object]:
@@ -2295,7 +2315,7 @@ def _next_lifecycle_action(sale, documents: list) -> dict[str, object] | None:
             "status": "faturalama",
             "label": "Faturalama",
             "actor": "acc_mnger",
-            "note": "Kıst, faturalama tarihinden bölünür.",
+            "note": "Faturalama, ayın kullanılan ve kalan günlerine göre hesaplanır.",
             "missing": [],
         }
     if stage == "pending_release" and current == "satis_onay":
@@ -2313,7 +2333,7 @@ def _next_lifecycle_action(sale, documents: list) -> dict[str, object] | None:
             "status": "",
             "label": "İptali kesinleştir",
             "actor": "acc_mnger",
-            "note": "Kıst ay başından iptal gününe kadar yazılır.",
+            "note": "Faturalama ay başından iptal gününe kadar yazılır.",
             "missing": [],
         }
 
@@ -2749,7 +2769,7 @@ def service_detail(request: Request, service_id: int, db: Session = Depends(get_
         from system.auth.rbac import redact_commercial_fields
 
         redact_commercial_fields(row)
-    from system.domain.service_hierarchy import get_l1_rule
+    from system.domain.service_hierarchy import get_l1_rule, l1_capabilities
 
     l1_rule = get_l1_rule(sale.l1_servis_adi)
     if l1_rule:
@@ -2759,6 +2779,9 @@ def service_detail(request: Request, service_id: int, db: Session = Depends(get_
             db.add(sale)
             db.commit()
     row["customer_name"] = customer.otel_adi if customer else f"#{sale.customer_id}"
+    from system.domain.billing_proration import billing_summary_for_sale
+
+    row["billing_summary"] = billing_summary_for_sale(sale) if can_view_commercial(user) else None
     row["musteri_no"] = (
         (customer.musteri_no or f"MST{customer.id:03d}")
         if customer
@@ -2790,6 +2813,9 @@ def service_detail(request: Request, service_id: int, db: Session = Depends(get_
             "commercial_mode": (request.query_params.get("mode") or "").strip().lower(),
             "assigned_ips": _assigned_ips_by_sale(db).get(int(sale.id), []),
             "catalog_options": _catalog_change_options(db, sale) if can_view_commercial(user) else [],
+            "upgrade_options": _capacity_change_options(db, sale, "upgrade") if can_view_commercial(user) else [],
+            "downgrade_options": _capacity_change_options(db, sale, "downgrade") if can_view_commercial(user) else [],
+            "l1_caps": l1_capabilities(sale.l1_servis_adi),
             "commitments": COMMITMENT_OPTIONS,
             "saved": request.query_params.get("saved") == "1",
             "error": request.query_params.get("error"),
@@ -3034,6 +3060,8 @@ async def service_update(
             if customer
             else f"MST{sale.customer_id:03d}"
         )
+        from system.domain.service_hierarchy import l1_capabilities
+
         return templates.TemplateResponse(
             request,
             "services/detail.html",
@@ -3047,6 +3075,7 @@ async def service_update(
                 "next_status": next_forward_status(sale.status),
                 "next_action": _next_lifecycle_action(sale, []),
                 "catalog_options": _catalog_change_options(db, sale),
+                "l1_caps": l1_capabilities(sale.l1_servis_adi),
                 "commitments": COMMITMENT_OPTIONS,
                 "saved": False,
                 "error": str(exc),
@@ -3139,8 +3168,6 @@ async def service_commercial_change(
         assert_service_access(db, user, sale)
     except HTTPException as exc:
         return _forbidden(str(exc.detail))
-    if support_doc is None or not (support_doc.filename or "").strip():
-        return RedirectResponse(f"/services/{service_id}?error={quote('Destek dokümanı zorunlu')}", status_code=303)
     when = date.today()
     if transition_date.strip():
         try:
@@ -3148,15 +3175,16 @@ async def service_commercial_change(
         except ValueError:
             return RedirectResponse(f"/services/{service_id}?error={quote('Geçersiz tarih')}", status_code=303)
     try:
-        await save_uploaded_document(
-            db,
-            upload=support_doc,
-            customer_id=sale.customer_id,
-            doc_type=f"{kind.strip().lower()}_belgesi",
-            scope="service",
-            service_sale_id=sale.id,
-            location_id=sale.location_id,
-        )
+        if support_doc is not None and (support_doc.filename or "").strip():
+            await save_uploaded_document(
+                db,
+                upload=support_doc,
+                customer_id=sale.customer_id,
+                doc_type=f"{kind.strip().lower()}_belgesi",
+                scope="service",
+                service_sale_id=sale.id,
+                location_id=sale.location_id,
+            )
         svc.apply_commercial_change(
             service_id,
             kind=kind.strip().lower(),
@@ -3174,6 +3202,33 @@ async def service_commercial_change(
             f"/services/{service_id}?error={quote('Ticari değişiklik kaydedilemedi')}",
             status_code=303,
         )
+    return RedirectResponse(f"/services/{service_id}?saved=1#commercial-actions", status_code=303)
+
+
+@router.post("/services/{service_id}/commercial-revert")
+def service_commercial_revert(
+    request: Request,
+    service_id: int,
+    db: Session = Depends(get_db),
+):
+    from system.auth.rbac import assert_service_access, can_view_commercial
+
+    user = _page_user(request)
+    if not can_view_commercial(user):
+        return _forbidden("Ticari değişiklik bu rol için kapalı.")
+    svc = ServiceSaleService(db)
+    sale = svc.get(service_id)
+    if not sale:
+        return HTMLResponse("Hizmet bulunamadı", status_code=404)
+    try:
+        assert_service_access(db, user, sale)
+    except HTTPException as exc:
+        return _forbidden(str(exc.detail))
+    try:
+        svc.revert_commercial_change(service_id, actor=user)
+    except ValueError as exc:
+        db.rollback()
+        return RedirectResponse(f"/services/{service_id}?error={quote(str(exc))}", status_code=303)
     return RedirectResponse(f"/services/{service_id}?saved=1#commercial-actions", status_code=303)
 
 
@@ -3200,8 +3255,6 @@ async def service_cancel(
         assert_service_access(db, user, sale)
     except HTTPException as exc:
         return _forbidden(str(exc.detail))
-    if support_doc is None or not (support_doc.filename or "").strip():
-        return RedirectResponse(f"/services/{service_id}?error={quote('İptal belgesi zorunlu')}", status_code=303)
     when = date.today()
     if cancel_date.strip():
         try:
@@ -3209,15 +3262,16 @@ async def service_cancel(
         except ValueError:
             return RedirectResponse(f"/services/{service_id}?error={quote('Geçersiz tarih')}", status_code=303)
     try:
-        await save_uploaded_document(
-            db,
-            upload=support_doc,
-            customer_id=sale.customer_id,
-            doc_type="iptal_belgesi",
-            scope="service",
-            service_sale_id=sale.id,
-            location_id=sale.location_id,
-        )
+        if support_doc is not None and (support_doc.filename or "").strip():
+            await save_uploaded_document(
+                db,
+                upload=support_doc,
+                customer_id=sale.customer_id,
+                doc_type="iptal_belgesi",
+                scope="service",
+                service_sale_id=sale.id,
+                location_id=sale.location_id,
+            )
         svc.cancel_service(service_id, reason=reason, cancel_on=when, actor=user)
     except ValueError as exc:
         db.rollback()
@@ -3834,7 +3888,12 @@ async def admin_users_password(user_id: int, request: Request, db: Session = Dep
         return _forbidden(str(exc.detail))
     form = await request.form()
     try:
-        UserService(db).reset_password(actor=actor, user_id=user_id, password=str(form.get("password") or ""))
+        UserService(db).reset_password(
+            actor=actor,
+            user_id=user_id,
+            password=str(form.get("password") or ""),
+            email=str(form.get("email") or ""),
+        )
     except ValueError as exc:
         return RedirectResponse(f"/admin/users?error={quote(str(exc))}", status_code=303)
     return RedirectResponse("/admin/users?saved=1", status_code=303)

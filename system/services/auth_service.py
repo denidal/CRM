@@ -4,7 +4,7 @@ import os
 from datetime import datetime
 
 import bcrypt
-from sqlalchemy import select
+from sqlalchemy import func, select
 from sqlalchemy.orm import Session
 
 from data.models.user import User, UserRole
@@ -43,7 +43,11 @@ class AuthService:
         user = self.db.scalars(select(User).where(User.username == identity)).first()
         if user:
             return user
-        return self.db.scalars(select(User).where(User.email == identity)).first()
+        lowered = identity.lower()
+        user = self.db.scalars(select(User).where(User.username == lowered)).first()
+        if user:
+            return user
+        return self.db.scalars(select(User).where(func.lower(User.email) == lowered)).first()
 
     def _mapped_user(self, username: str) -> User:
         user = self._find_user(username)

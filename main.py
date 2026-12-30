@@ -25,7 +25,7 @@ load_dotenv(BASE_DIR / ".env")
 
 from fastapi import FastAPI, Request
 from fastapi.middleware.cors import CORSMiddleware
-from fastapi.responses import JSONResponse
+from fastapi.responses import FileResponse, JSONResponse
 from fastapi.staticfiles import StaticFiles
 
 # Register ORM metadata
@@ -115,6 +115,21 @@ def create_app() -> FastAPI:
     # --- HTML pages (Jinja2) ---
     # /, /login, /customers, /pops, /radius, /finance/*, /btk, /services/{id}/radius
     app.include_router(pages_router)
+
+    @app.get("/logo.png")
+    def brand_logo():
+        logo_path = BASE_DIR / "logo.png"
+        if not logo_path.exists():
+            return JSONResponse({"detail": "logo.png bulunamadı"}, status_code=404)
+        stat = logo_path.stat()
+        return FileResponse(
+            logo_path,
+            media_type="image/png",
+            headers={
+                "Cache-Control": "no-cache, must-revalidate",
+                "ETag": f'"{int(stat.st_mtime)}-{stat.st_size}"',
+            },
+        )
 
     @app.get("/health", tags=["meta"])
     def health():

@@ -12,6 +12,7 @@
 {% set is_teknik = is_teknik if is_teknik is defined else false %}
 {% set can_claim = can_claim if can_claim is defined else false %}
 {% set can_assign = can_assign if can_assign is defined else false %}
+{% set l1_caps = l1_caps if l1_caps is defined else {} %}
 
 <div class="page-head">
   <div>
@@ -124,9 +125,9 @@
       <div class="srv-item">
         <span class="srv-label">Faturalama tarihi</span><span class="srv-val">{{ row.faturalama_tarihi or '—' }}</span>
       </div>
-      {% if show_commercial and row.billing_proration_note %}
+      {% if show_commercial and (row.billing_summary or row.billing_proration_note) %}
       <div class="srv-item srv-span-all">
-        <span class="srv-label">Kıst</span><span class="srv-val">{{ row.billing_proration_note }}{% if row.prorated_amount is not none %} · {{ row.prorated_amount }} {{ row.para_birimi or 'TL' }}{% endif %}</span>
+        <span class="srv-label">Faturalama</span><span class="srv-val">{{ row.billing_summary or row.billing_proration_note }}</span>
       </div>
       {% endif %}
       <div class="srv-item">
@@ -138,11 +139,13 @@
     </div>
   </section>
 
+  {% if l1_caps.commercial_form or l1_caps.full_form %}
   <section class="panel srv-card">
     <div class="panel-head">
       <h2>AccMnger, Teknik & Kurulum Bilgileri</h2>
     </div>
     <div class="srv-grid">
+      {% if l1_caps.commercial_form %}
       <div class="srv-item">
         <span class="srv-label">AccMnger</span><span class="srv-val">{{ row.acc_mnger or '—' }}</span>
       </div>
@@ -152,12 +155,18 @@
       <div class="srv-item">
         <span class="srv-label">Sağlayıcı</span><span class="srv-val">{{ row.provider_code or '—' }}</span>
       </div>
+      {% endif %}
+      {% if l1_caps.full_form %}
       <div class="srv-item">
         <span class="srv-label">Ekipman Sahipliği</span><span class="srv-val">{{ row.equipment_ownership or '—' }}</span>
       </div>
+      {% endif %}
+      {% if l1_caps.requires_pop %}
       <div class="srv-item">
         <span class="srv-label">POP</span><span class="srv-val">{{ row.pop_adi or row.pop_kodu or row.pop_id or '—' }}</span>
       </div>
+      {% endif %}
+      {% if l1_caps.full_form %}
       <div class="srv-item">
         <span class="srv-label">Switch</span><span class="srv-val">{{ row.switch_name or '—' }}</span>
       </div>
@@ -167,6 +176,8 @@
       <div class="srv-item">
         <span class="srv-label">Port Bilgisi</span><span class="srv-val">{{ row.port_id or '—' }}</span>
       </div>
+      {% endif %}
+      {% if l1_caps.requires_ip %}
       <div class="srv-item">
         <span class="srv-label">Statik IP / Havuz</span><span class="srv-val">{{ row.assigned_ip if row.assigned_ip is not none else '—' }}</span>
       </div>
@@ -185,15 +196,20 @@
       <div class="srv-item">
         <span class="srv-label">IP kaynağı</span><span class="srv-val">{{ row.ip_source or '—' }}</span>
       </div>
+      {% endif %}
       <div class="srv-item">
         <span class="srv-label">Tedarikçi No</span><span class="srv-val">{{ row.tedarikci_devre_no or '—' }}</span>
       </div>
+      {% if l1_caps.requires_circuit_type %}
       <div class="srv-item">
         <span class="srv-label">P2P tipi</span><span class="srv-val">{{ row.p2p_circuit_type or '—' }}</span>
       </div>
+      {% endif %}
+      {% if l1_caps.requires_b_ucu %}
       <div class="srv-item">
         <span class="srv-label">B Ucu</span><span class="srv-val">{{ row.b_ucu if row.b_ucu is not none else (row.b_lokasyon_adi if row.b_lokasyon_adi is not none else '—') }}</span>
       </div>
+      {% endif %}
       <div class="srv-item">
         <span class="srv-label">Devre No</span><span class="srv-val">{{ row.hat_no or '—' }}</span>
       </div>
@@ -205,6 +221,7 @@
       </div>
     </div>
   </section>
+  {% endif %}
 
   <section class="panel srv-card" id="service-documents">
     <div class="panel-head">
@@ -356,6 +373,7 @@
   <section class="panel srv-card">
     <div class="panel-head"><h2>AccMnger, Teknik & Kurulum Bilgilerini Düzenle</h2></div>
     <div class="srv-form-grid">
+      {% if l1_caps.commercial_form %}
       <div class="field">
         <label>Hesap Yöneticisi</label>
         {% if is_teknik %}
@@ -408,7 +426,9 @@
         </select>
         {% endif %}
       </div>
+      {% endif %}
 
+      {% if l1_caps.full_form %}
       <div class="field">
         <label>Ekipman Sahipliği</label>
         <select name="equipment_ownership">
@@ -418,7 +438,9 @@
           <option value="Interfiber" {% if row.equipment_ownership == 'Interfiber' %}selected{% endif %}>Interfiber</option>
         </select>
       </div>
+      {% endif %}
 
+      {% if l1_caps.requires_pop %}
       <div class="field">
         <label>POP</label>
         <select name="pop_id">
@@ -430,7 +452,9 @@
           {% endfor %}
         </select>
       </div>
+      {% endif %}
 
+      {% if l1_caps.full_form %}
       <div class="field">
         <label>Switch</label>
         <input type="text" name="switch_name" value="{{ row.switch_name or '' }}" />
@@ -445,7 +469,9 @@
         <label>Port Bilgisi</label>
         <input type="text" name="port_id" value="{{ row.port_id or '' }}" />
       </div>
+      {% endif %}
 
+      {% if l1_caps.requires_ip %}
       <div class="field">
         <label>IP Kaynağı</label>
         <select name="ip_source">
@@ -471,12 +497,14 @@
         <label>Atanan IP</label>
         <input type="text" name="assigned_ip" value="{{ row.assigned_ip or '' }}" />
       </div>
+      {% endif %}
 
       <div class="field">
         <label>Tedarikçi No</label>
         <input type="text" name="tedarikci_devre_no" value="{{ row.tedarikci_devre_no or '' }}" />
       </div>
 
+      {% if l1_caps.requires_circuit_type %}
       <div class="field">
         <label>P2P Tipi</label>
         <select name="p2p_circuit_type">
@@ -486,11 +514,14 @@
           <option value="ŞA" {% if p2p_tip == 'ŞA' %}selected{% endif %}>ŞA</option>
         </select>
       </div>
+      {% endif %}
 
+      {% if l1_caps.requires_b_ucu %}
       <div class="field">
         <label>B Ucu</label>
         <input type="text" name="b_ucu" value="{{ row.b_ucu or '' }}" />
       </div>
+      {% endif %}
 
       <div class="field">
         <label>RADIUS Kullanıcı</label>
@@ -513,11 +544,21 @@
       <div class="field">
         <label>Sipariş Formu Yükle / Güncelle</label>
         <input type="file" name="siparis_formu" accept=".pdf,.doc,.docx,.png,.jpg,.jpeg" />
+        {% set order_doc = svc_order_forms[0] if svc_order_forms else none %}
+        {% if order_doc %}
+        {% set order_name = (order_doc.original_filename if order_doc.original_filename is defined else order_doc.get('original_filename')) or (order_doc.filename if order_doc.filename is defined else order_doc.get('filename')) %}
+        <div class="muted" style="font-size:0.82rem;margin-top:4px">Seçili dosya: {{ order_name }}</div>
+        {% endif %}
       </div>
 
       <div class="field">
         <label>Servis Sözleşmesi Yükle / Güncelle</label>
         <input type="file" name="servis_sozlesmesi" accept=".pdf,.doc,.docx,.png,.jpg,.jpeg" />
+        {% set contract_doc = svc_contracts[0] if svc_contracts else none %}
+        {% if contract_doc %}
+        {% set contract_name = (contract_doc.original_filename if contract_doc.original_filename is defined else contract_doc.get('original_filename')) or (contract_doc.filename if contract_doc.filename is defined else contract_doc.get('filename')) %}
+        <div class="muted" style="font-size:0.82rem;margin-top:4px">Seçili dosya: {{ contract_name }}</div>
+        {% endif %}
       </div>
 
       <div class="field srv-span-all">
@@ -567,6 +608,12 @@
   <div class="panel-head"><h2>Upgrade, Downgrade ve İptal</h2></div>
   {% if pending_stage %}
   <p class="muted">Bekleyen adım: {{ pending_stage }}. Teknik alanlar ve İleri Akış bu adımı tamamlar.</p>
+  {% if pending_stage in ['pending_teknik', 'pending_faturalama'] %}
+  <form method="post" action="/services/{{ row.id }}/commercial-revert" class="field" style="max-width: 360px; margin-top: 10px">
+    <p class="muted">Yanlış hız seçildiyse İptal, servisi önceki hız ve fiyata döndürür. IP ve faturalama olduğu gibi kalır.</p>
+    <button class="btn" type="submit" style="background:#b91c1c">İptal</button>
+  </form>
+  {% endif %}
   {% elif (row.status or row.durum or '') == 'iptal' %}
   <p class="muted">Bu servis iptal edilmiştir.</p>
   {% else %}
@@ -576,18 +623,21 @@
       <input type="hidden" name="kind" value="upgrade" />
       <select class="catalog-choice" data-kind="upgrade">
         <option value="">Katalogdan seçin</option>
-        {% for opt in catalog_options or [] %}
+        {% for opt in upgrade_options or [] %}
         <option value="{{ opt.label }}" data-price="{{ opt.price }}">{{ opt.label }} · {{ opt.price }} TL</option>
         {% endfor %}
       </select>
+      {% if not upgrade_options %}
+      <div class="muted" style="font-size:.8rem">Mevcut hızdan daha yüksek katalog seçeneği yok.</div>
+      {% endif %}
       <label>Yeni Hız</label>
       <input type="text" name="new_speed" required />
       <label>Yeni Fiyat</label>
       <input type="text" name="new_price" required />
       <div class="muted catalog-preview" style="font-size:.8rem">Katalog fiyatı seçimle dolar.</div>
       <input type="date" name="transition_date" />
-      <label>Kanıt (e-posta veya sipariş formu)</label>
-      <input type="file" name="support_doc" accept=".pdf,.doc,.docx,.eml,.msg,.png,.jpg,.jpeg" required />
+      <label>Kanıt (isteğe bağlı)</label>
+      <input type="file" name="support_doc" accept=".pdf,.doc,.docx,.eml,.msg,.png,.jpg,.jpeg" />
       <button class="btn green" type="submit">Upgrade kaydet</button>
     </form>
     <form method="post" action="/services/{{ row.id }}/commercial-change" enctype="multipart/form-data" class="field">
@@ -595,31 +645,34 @@
       <input type="hidden" name="kind" value="downgrade" />
       <select class="catalog-choice" data-kind="downgrade">
         <option value="">Katalogdan seçin</option>
-        {% for opt in catalog_options or [] %}
+        {% for opt in downgrade_options or [] %}
         <option value="{{ opt.label }}" data-price="{{ opt.price }}">{{ opt.label }} · {{ opt.price }} TL</option>
         {% endfor %}
       </select>
+      {% if not downgrade_options %}
+      <div class="muted" style="font-size:.8rem">Mevcut hızdan daha düşük katalog seçeneği yok.</div>
+      {% endif %}
       <label>Yeni Hız</label>
       <input type="text" name="new_speed" required />
       <label>Yeni Fiyat</label>
       <input type="text" name="new_price" required />
       <div class="muted catalog-preview" style="font-size:.8rem">Katalog fiyatı seçimle dolar.</div>
       <input type="date" name="transition_date" />
-      <label>Kanıt (e-posta veya sipariş formu)</label>
-      <input type="file" name="support_doc" accept=".pdf,.doc,.docx,.eml,.msg,.png,.jpg,.jpeg" required />
+      <label>Kanıt (isteğe bağlı)</label>
+      <input type="file" name="support_doc" accept=".pdf,.doc,.docx,.eml,.msg,.png,.jpg,.jpeg" />
       <button class="btn" type="submit">Downgrade kaydet</button>
     </form>
     <form method="post" action="/services/{{ row.id }}/cancel" enctype="multipart/form-data" class="field">
       <label>İptal Nedeni</label>
       <textarea name="reason" rows="3" placeholder="İptal nedeni" required></textarea>
       <input type="date" name="cancel_date" />
-      <label>Kanıt (e-posta veya sipariş formu)</label>
-      <input type="file" name="support_doc" accept=".pdf,.doc,.docx,.eml,.msg,.png,.jpg,.jpeg" required />
+      <label>Sözleşme / kanıt (isteğe bağlı)</label>
+      <input type="file" name="support_doc" accept=".pdf,.doc,.docx,.eml,.msg,.png,.jpg,.jpeg" />
       <button class="btn" type="submit" style="background:#b91c1c">İptali tamamla</button>
     </form>
   </div>
   {% endif %}
-  <p class="muted" style="margin:12px 0 0;max-width:68ch">Faturalamadaki upgrade ve downgrade ayı böler: eski hız ve fiyat ay başından geçiş gününe kadar, yeni hız ve fiyat geçiş gününden ay sonuna kadar. İptal, ay başından iptal gününe kadar kıst yazar; ceza ve donanım ayrı ürün olarak kalır, atanmış IP havuza döner.</p>
+  <p class="muted" style="margin:12px 0 0;max-width:68ch">Faturalamadaki upgrade ve downgrade ayı böler: eski hız ay başından geçiş gününe kadar, yeni hız geçiş gününden ay sonuna kadar yazılır. İptal, ay başından iptal gününe kadar olan kullanımı faturalar; ceza ve donanım ayrı ürün olarak kalır, atanmış IP havuza döner. Sözleşme dosyaları kurulum adımında istenir.</p>
 </section>
 {% endif %}
 
@@ -830,7 +883,7 @@
           const oldDays = Math.max(0, day - 1);
           const newDays = dim - oldDays;
           const total = ((currentPrice * oldDays) + (Number(price) * newDays)) / dim;
-          text += ` · Kıst önizleme: ${total.toFixed(2)} TL`;
+          text += ` · Bu ayın faturalama toplamı: ${total.toFixed(2)} TL (${oldDays} gün eski hız + ${newDays} gün yeni hız, ay ${dim} gün)`;
         }
         preview.textContent = text;
       };

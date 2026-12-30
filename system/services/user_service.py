@@ -192,10 +192,10 @@ class UserService:
         ).first()
         if clash:
             raise ValueError("Bu kullanıcı adı kullanılıyor.")
-        email_clean = email.strip()
+        email_clean = email.strip().lower()
         if email_clean:
             email_clash = self.db.scalars(
-                select(User).where(User.email == email_clean, User.id != (user.id or 0))
+                select(User).where(func.lower(User.email) == email_clean, User.id != (user.id or 0))
             ).first()
             if email_clash:
                 raise ValueError("Bu e-posta kullanılıyor.")
@@ -214,9 +214,17 @@ class UserService:
                 ) or 0
                 if admin_count <= 1:
                     raise ValueError("Son aktif yönetici pasife alınamaz.")
+        previous_email = (user.email or "").strip().lower()
         user.username = username
         user.full_name = full_name.strip() or None
-        user.email = email.strip() or None
+        user.email = email_clean or None
+        if email_clean and previous_email and user.username.strip().lower() == previous_email:
+            username_clash = self.db.scalars(
+                select(User).where(User.username == email_clean, User.id != (user.id or 0))
+            ).first()
+            if username_clash:
+                raise ValueError("Bu e-posta kullanıcı adı olarak kullanılıyor.")
+            user.username = email_clean
         user.role_id = role.id
         user.partner_id = partner_id if role_code == PARTNER else None
         user.account_manager_id = account_manager_id if role_code == ACC_MNGER else None
@@ -264,7 +272,7 @@ class UserService:
         self.db.refresh(user)
         return user
 
-    def reset_password(self, *, actor: dict, user_id: int, password: str) -> None:
+    def reset_password(self, *, actor: dict, user_id: int, password: str, email: str | None = None) -> None:
         if normalize_role(actor.get("role_code")) != ADMIN:
             raise ValueError("Şifre sıfırlama yalnızca yönetici içindir.")
         if not password or len(password) < 6:
@@ -272,5 +280,23 @@ class UserService:
         user = self.db.get(User, user_id)
         if user is None:
             raise ValueError("Kullanıcı bulunamadı.")
+        email_clean = (email or "").strip().lower()
+        if email_clean:
+            if "@" not in email_clean:
+                raise ValueError("Geçerli bir e-posta girin.")
+            email_clash = self.db.scalars(
+                select(User).where(func.lower(User.email) == email_clean, User.id != user.id)
+            ).first()
+            if email_clash:
+                raise ValueError("Bu e-posta kullanılıyor.")
+            previous_email = (user.email or "").strip().lower()
+            user.email = email_clean
+            if previous_email and (user.username or "").strip().lower() == previous_email:
+                username_clash = self.db.scalars(
+                    select(User).where(User.username == email_clean, User.id != user.id)
+                ).first()
+                if username_clash:
+                    raise ValueError("Bu e-posta kullanıcı adı olarak kullanılıyor.")
+                user.username = email_clean
         user.password_hash = self.auth.hash_password(password)
         self.db.commit()

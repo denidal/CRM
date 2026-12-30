@@ -59,6 +59,13 @@ a { color: var(--blue-600); text-decoration: none; }
   color: #111827;
   letter-spacing: .02em;
 }
+.brand-logo {
+  display: block;
+  width: 36px;
+  height: 36px;
+  object-fit: contain;
+  flex-shrink: 0;
+}
 .nav {
   display: flex;
   align-items: center;

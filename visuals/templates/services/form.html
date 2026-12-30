@@ -151,7 +151,7 @@
     </div>
 
     <!-- İlişkili Hizmet Seçimi -->
-    <div class="inline-check-row">
+    <div class="inline-check-row" id="related_check_row" style="display: none">
       <input type="checkbox" name="is_related" id="is_related" value="1" onchange="onRelatedToggleChange()" />
       <label for="is_related">İlişkili hizmet midir?</label>
     </div>
@@ -214,7 +214,8 @@
             data-type="metro"
             data-billing="aylık"
             data-display-pattern="speed_me"
-            data-requires-pop="1"
+            data-commercial-form="1"
+            data-requires-ip="1"
             data-full-form="1">
             ME RS Internet Hizmeti
           </option>
@@ -224,7 +225,8 @@
             data-type="metro"
             data-billing="aylık"
             data-display-pattern="speed_me"
-            data-requires-pop="1"
+            data-commercial-form="1"
+            data-requires-ip="1"
             data-requires-b-ucu="1"
             data-requires-p2p-link="1"
             data-full-form="1">
@@ -236,7 +238,9 @@
             data-type="wifi"
             data-billing="aylık"
             data-display-pattern="speed_wifi"
+            data-commercial-form="1"
             data-requires-pop="1"
+            data-requires-ip="1"
             data-full-form="1">
             WIFI Internet Hizmeti
           </option>
@@ -246,7 +250,8 @@
             data-type="p2p"
             data-billing="aylık"
             data-display-pattern="speed_p2p"
-            data-requires-pop="1"
+            data-commercial-form="1"
+            data-requires-ip="1"
             data-requires-b-ucu="1"
             data-requires-circuit-type="1"
             data-full-form="1">
@@ -575,7 +580,7 @@
   </div>
 
   <!-- 7. ACCMNGER & KURULUM -->
-  <div id="accmnger_install_section" class="sub-panel">
+  <div id="accmnger_install_section" class="sub-panel" style="display: none">
     <h3 style="margin: 0 0 10px 0">AccMnger ve Kurulum Bilgileri</h3>
     <div class="grid-3">
       <div class="field">
@@ -610,7 +615,7 @@
     </div>
 
     <div class="grid-2" id="install_network_wrap" style="margin-top: 8px">
-      <div class="field" id="pop_wrap">
+      <div class="field" id="pop_wrap" style="display: none">
         <label>POP</label>
         <select name="pop_id" id="pop_id">
           <option value="">— yok —</option>
@@ -646,8 +651,7 @@
       </div>
     </div>
     <p class="muted" style="margin: 8px 0 0; font-size: 0.82rem">
-      POP yalnızca ürün kartında zorunlu işaretli servislerde istenir. Kayıtlar
-      <a href="/admin/masters">yönetim panelinden</a> gelir.
+      POP, IP, switch, VLAN ve port kurulum adımında girilir. Bu üründe gerekmeyen alanlar gösterilmez.
     </p>
   </div>
 
@@ -1062,7 +1066,8 @@
     if (billingSel) billingSel.value = defaultBilling;
 
     const isOneTime = source === "one_time";
-    if (extraBox) extraBox.style.display = isOneTime ? "none" : "block";
+    const commercialForm = l1OptRequires("commercialForm");
+    if (extraBox) extraBox.style.display = commercialForm ? "block" : "none";
 
     if (kabinSel && source !== "tablo_2") kabinSel.value = "";
     if (ipSel && source !== "tablo_3") ipSel.value = "";
@@ -1085,9 +1090,9 @@
       }
     }
 
-    const isP2P = svcType === "p2p" || l1Val === "P2P Kapasite Hizmeti" || l1Val === "ME IF Internet Hizmeti";
-    const showMeIfP2p = l1Val === "ME IF Internet Hizmeti";
-    const showP2pCap = l1Val === "P2P Kapasite Hizmeti";
+    const showMeIfP2p = l1OptRequires("requiresP2pLink");
+    const showP2pCap = l1OptRequires("requiresCircuitType");
+    const isP2P = l1OptRequires("requiresBUcu");
 
     if (bUcuWrap) {
       bUcuWrap.style.display = isP2P ? "block" : "none";
@@ -1103,12 +1108,14 @@
     }
     const bUcuField = document.getElementById("b_ucu");
     if (bUcuField) bUcuField.required = Boolean(l1OptRequires("requiresBUcu"));
-    const requiresPop = l1OptRequires("requiresPop");
-    if (popWrap) popWrap.style.display = requiresPop || l1OptRequires("fullForm") ? "block" : "none";
+    if (popWrap) popWrap.style.display = "none";
     const popSel = document.getElementById("pop_id");
-    if (popSel) popSel.required = Boolean(requiresPop);
+    if (popSel) {
+      popSel.required = false;
+      popSel.value = "";
+    }
     document.querySelectorAll(".install-full-field").forEach((el) => {
-      el.style.display = l1OptRequires("fullForm") ? "block" : "none";
+      el.style.display = "none";
     });
     if (p2pBox) p2pBox.style.display = showMeIfP2p || showP2pCap ? "grid" : "none";
     if (p2pDetailWrap) p2pDetailWrap.style.display = showMeIfP2p ? "block" : "none";
@@ -1117,20 +1124,13 @@
     if (circuitSel) circuitSel.required = Boolean(showP2pCap);
 
     const ipPanel = document.getElementById("ip_source_panel");
-    const internetL1 = [
-      "ME RS Internet Hizmeti",
-      "ME RS Internet",
-      "ME IF Internet Hizmeti",
-      "ME IF Internet",
-      "WIFI Internet Hizmeti",
-      "WIFI Internet",
-      "IP Satınalma",
-      "IP Kiralama Hizmeti",
-    ];
-    if (ipPanel) ipPanel.style.display = internetL1.includes(l1Val) ? "block" : "none";
+    if (ipPanel) ipPanel.style.display = "none";
     const relatedChk = document.getElementById("is_related");
-    if (l1Val === "ME IF Internet Hizmeti" && relatedChk && !relatedChk.checked) {
-      relatedChk.checked = true;
+    const relatedRow = document.getElementById("related_check_row");
+    if (relatedRow) relatedRow.style.display = showMeIfP2p ? "flex" : "none";
+    if (relatedChk) {
+      if (showMeIfP2p && !relatedChk.checked) relatedChk.checked = true;
+      if (!showMeIfP2p) relatedChk.checked = false;
     }
     if (typeof window.syncRelatedServiceControl === "function") {
       window.syncRelatedServiceControl();

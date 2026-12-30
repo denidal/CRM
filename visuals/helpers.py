@@ -7,7 +7,7 @@ from datetime import date, datetime
 from decimal import Decimal
 from typing import Any
 
-STATUS_LOG_PAGE_SIZE = 5
+STATUS_LOG_PAGE_SIZE = 6
 
 
 def hotspot_paketleri() -> list[str]:

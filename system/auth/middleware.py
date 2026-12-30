@@ -10,7 +10,7 @@ from data.config.db import SessionLocal
 from system.auth.guards import COOKIE_NAME, user_from_token
 from system.auth.rbac import can_create_customer, can_view_catalog, is_admin
 
-PUBLIC_EXACT = {"/login", "/logout", "/register", "/health", "/favicon.ico", "/api/auth/login"}
+PUBLIC_EXACT = {"/login", "/logout", "/register", "/health", "/favicon.ico", "/logo.png", "/api/auth/login"}
 PUBLIC_PREFIXES = ("/static/",)
 ADMIN_PREFIXES = (
     "/admin",

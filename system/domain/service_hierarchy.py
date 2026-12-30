@@ -47,20 +47,24 @@ _TYPE_ALIASES: dict[str, str] = {
 L1_CATALOG_RULES: dict[str, dict[str, str]] = {
     "ME RS Internet Hizmeti": {
         "source": "tablo_1", "service_type": "metro", "billing": "Aylık", "suffix": "ME Internet Hizmeti",
-        "requires_pop": "true", "full_form": "true", "default_selection": "100 Mbps",
+        "commercial_form": "true", "requires_ip": "true", "full_form": "true",
+        "default_selection": "100 Mbps",
     },
     "ME IF Internet Hizmeti": {
         "source": "tablo_1", "service_type": "metro", "billing": "Aylık", "suffix": "ME Internet Hizmeti",
-        "requires_pop": "true", "requires_p2p_link": "true", "requires_b_ucu": "true", "full_form": "true",
+        "commercial_form": "true", "requires_ip": "true",
+        "requires_p2p_link": "true", "requires_b_ucu": "true", "full_form": "true",
         "default_selection": "100 Mbps",
     },
     "WIFI Internet Hizmeti": {
         "source": "tablo_1", "service_type": "wifi", "billing": "Aylık", "suffix": "WIFI Internet Hizmeti",
-        "requires_pop": "true", "full_form": "true", "default_selection": "150 Mbps",
+        "commercial_form": "true", "requires_pop": "true", "requires_ip": "true", "full_form": "true",
+        "default_selection": "150 Mbps",
     },
     "P2P Kapasite Hizmeti": {
         "source": "tablo_1", "service_type": "p2p", "billing": "Aylık", "suffix": "P2P Kapasite Hizmeti",
-        "requires_pop": "true", "requires_b_ucu": "true", "requires_circuit_type": "true", "full_form": "true",
+        "commercial_form": "true", "requires_ip": "true", "requires_b_ucu": "true",
+        "requires_circuit_type": "true", "full_form": "true",
         "default_selection": "100 Mbps",
     },
     "MPLS VPN Hizmeti": {
@@ -358,3 +362,16 @@ def next_if_location_code(customer_code: str | None, existing_codes: set[str]) -
 
 def rule_flag(rule: dict[str, str] | None, key: str) -> bool:
     return str((rule or {}).get(key) or "").strip().lower() in {"1", "true", "yes"}
+
+
+def l1_capabilities(l1_name: str | None) -> dict[str, bool]:
+    rule = get_l1_rule(l1_name) or {}
+    return {
+        "commercial_form": rule_flag(rule, "commercial_form"),
+        "requires_pop": rule_flag(rule, "requires_pop"),
+        "requires_ip": rule_flag(rule, "requires_ip"),
+        "requires_p2p_link": rule_flag(rule, "requires_p2p_link"),
+        "requires_b_ucu": rule_flag(rule, "requires_b_ucu"),
+        "requires_circuit_type": rule_flag(rule, "requires_circuit_type"),
+        "full_form": rule_flag(rule, "full_form"),
+    }
