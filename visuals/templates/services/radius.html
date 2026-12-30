@@ -24,6 +24,6 @@
     </select>
   </div>
   <button type="submit">Kaydet</button>
-  <a class="btn ghost" href="/customers/{{ sale.customer_id }}">Geri</a>
+  <a class="btn ghost" href="/customers/{{ sale.customer.public_id if sale.customer is not none else '' }}">Geri</a>
 </form>
 {% endblock %}

@@ -60,7 +60,7 @@
   {% set show_commercial_actions = not (page_user and page_user.role_code == 'teknik_ekip' and page_user.role_id != 1) %}
   <div class="toolbar" style="margin-top: 0.65rem; margin-bottom: 0">
     {% if show_commercial_actions %}
-    <a class="btn ghost sm green" href="/servisler/new?customer_id={{ s.customer_id }}">Yeni Servis Ekle</a>
+    <a class="btn ghost sm green" href="/servisler/new?customer_id={{ s.customer_public_id }}">Yeni Servis Ekle</a>
     <span class="commercial-action-group" style="display:inline-flex;gap:6px;align-items:center;padding:2px 6px;border:1px solid rgba(128,128,128,.25);border-radius:8px">
       <a class="btn ghost sm" href="/services/{{ s.id }}?mode=upgrade#commercial-actions">Upgrade</a>
       <a class="btn ghost sm" href="/services/{{ s.id }}?mode=downgrade#commercial-actions">Downgrade</a>

@@ -38,9 +38,15 @@ class KurulumAssignmentTests(unittest.TestCase):
         self.db.close()
         self.db = SessionLocal()
 
+    def _customer_id(self) -> int:
+        row = self.db.execute(text("SELECT id FROM customers ORDER BY id LIMIT 1")).first()
+        if not row:
+            self.skipTest("customer missing")
+        return int(row[0])
+
     def _make_sale(self, status: str, teknik_user_id: int | None = None) -> ServiceSale:
         sale = ServiceSale(
-            customer_id=1,
+            customer_id=self._customer_id(),
             service_type="metro",
             status=status,
             contract_durum=status,
@@ -187,24 +193,34 @@ class KurulumAssignmentTests(unittest.TestCase):
         sale.contract_durum = "handover"
         self.db.commit()
         self._release_db()
+        handover_page = self.client.get(f"/services/{sale_id}", cookies=self._cookie(3))
+        self.assertEqual(handover_page.status_code, 200)
+        self.assertNotIn(">Düzenle</button>", handover_page.text)
+        self.assertNotIn('name="vlan_id"', handover_page.text)
+        self.assertNotIn('name="switch_name"', handover_page.text)
         handover_edit = self.client.post(
             f"/services/{sale_id}",
             cookies=self._cookie(3),
-            data={"switch_name": "Handover Edit"},
+            data={"switch_name": "Handover Edit", "vlan_id": "999"},
             follow_redirects=False,
         )
         self.assertEqual(handover_edit.status_code, 403)
+        self.db.rollback()
+        sale = self.db.get(ServiceSale, sale_id)
+        self.assertEqual(sale.switch_name, "Eski Switch")
+        self.assertEqual(str(sale.vlan_id), "10")
 
     def test_handover_hides_assignment_actions_for_teknik(self):
-        sale = self._make_sale("handover")
+        sale = self._make_sale("handover", teknik_user_id=3)
         sale_id = sale.id
         self._release_db()
         page = self.client.get(f"/services/{sale_id}", cookies=self._cookie(3))
-        self.assertIn(page.status_code, {200, 403})
-        if page.status_code == 200:
-            self.assertNotIn("Üzerime Al", page.text)
-            self.assertNotIn("Kurulum Atama", page.text)
-            self.assertNotIn("Handover kuyruğu", page.text)
+        self.assertEqual(page.status_code, 200)
+        self.assertNotIn("Üzerime Al", page.text)
+        self.assertNotIn("Kurulum Atama", page.text)
+        self.assertNotIn("Handover kuyruğu", page.text)
+        self.assertNotIn(">Düzenle</button>", page.text)
+        self.assertNotIn('name="vlan_id"', page.text)
 
         listing = self.client.get("/servisler", cookies=self._cookie(3))
         self.assertEqual(listing.status_code, 200)

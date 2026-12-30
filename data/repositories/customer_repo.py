@@ -71,6 +71,24 @@ class CustomerRepository:
         )
         return self.db.scalars(stmt).first()
 
+    def get_by_public_id(
+        self,
+        public_id: str,
+        *,
+        include_services: bool = True,
+        include_addresses: bool = True,
+    ) -> Customer | None:
+        stmt = (
+            select(Customer)
+            .where(Customer.public_id == public_id)
+            .options(
+                *self._opts(
+                    include_services=include_services, include_addresses=include_addresses
+                )
+            )
+        )
+        return self.db.scalars(stmt).first()
+
     def create(self, data: dict[str, Any]) -> Customer:
         customer = Customer(**data)
         self.db.add(customer)

@@ -61,7 +61,11 @@ async def lifespan(app: FastAPI):
             upgrade_catalog_capability()
             with SessionLocal() as session:
                 MasterDataService(session).ensure_schema()
+                MasterDataService(session).sync_ip_pool_with_btk_blocks()
                 UserService(session).ensure_schema()
+                from data.migrations.identity_backfill import backfill_identity
+
+                backfill_identity(session)
             print("[startup] master tablolar hazır")
         except Exception as exc:  # noqa: BLE001
             print(f"[startup] master şema uyarı: {exc}")

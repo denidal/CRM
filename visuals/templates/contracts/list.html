@@ -43,7 +43,7 @@
       {% for row in rows %}
       <tr class="{% if row.days_left is not none and row.days_left < 60 %}urgent{% endif %}">
         <td>
-          <a class="cust-name" href="/customers/{{ row.customer_id }}">{{ row.customer_name }}</a>
+          <a class="cust-name" href="/customers/{{ row.customer_public_id }}">{{ row.customer_name }}</a>
           <div class="cust-code">{{ row.service_type }}</div>
         </td>
         <td>{{ row.money }}</td>
@@ -56,7 +56,7 @@
         <td>
           <div class="actions">
             <a class="btn sm ghost" href="/services/{{ row.id }}#service-documents">Kart</a>
-            <a class="btn sm" href="/customers/{{ row.customer_id }}">Müşteri</a>
+            <a class="btn sm" href="/customers/{{ row.customer_public_id }}">Müşteri</a>
           </div>
         </td>
       </tr>

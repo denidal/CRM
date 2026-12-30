@@ -126,13 +126,10 @@ class AboneService:
         }
 
     def _generate_hat_no(self, customer_id: int) -> str:
+        from system.domain.circuit_number import next_circuit_number
+
         existing = self.iss.existing_hat_nos() | self.service_repo.existing_hat_nos()
-        prefix = str(customer_id)
-        for i in range(1, 100):
-            candidate = f"{prefix}{i:02d}"
-            if candidate not in existing:
-                return candidate
-        raise ValueError("Bu müşteri için kullanılabilir hat numarası kalmadı (max 99)")
+        return next_circuit_number(existing)
 
 
 def _optional_int(value: Any) -> int | None:

@@ -65,7 +65,7 @@
     c.services else (c.service_sales if c.service_sales is defined and c.service_sales else []) %} {% set c_panel_id =
     "cust-panel-" ~ c.id %}
 
-    <div class="tree-customer-group" id="customer-group-{{ c.id }}">
+    <div class="tree-customer-group" id="customer-group-{{ c.id }}" data-public-id="{{ c.public_id }}">
       <!-- Tek satır Müşteri başlığı -->
       <div class="tree-row customer-row">
         <div class="tree-left">
@@ -79,7 +79,7 @@
             +
           </button>
 
-          <a class="tree-title" href="/customers/{{ c.id }}">
+          <a class="tree-title" href="/customers/{{ c.public_id }}">
             <strong>{{ c.otel_adi }}</strong>
           </a>
 
@@ -93,11 +93,11 @@
         </div>
 
         <div class="actions tree-actions">
-          <a class="btn ghost sm" href="/customers/{{ c.id }}">Kart</a>
-          <button type="button" class="btn ghost sm" onclick="openLocationModal({{ c.id }}, '{{ c.otel_adi | e }}')">
+          <a class="btn ghost sm" href="/customers/{{ c.public_id }}">Kart</a>
+          <button type="button" class="btn ghost sm" onclick="openLocationModal('{{ c.public_id }}', '{{ c.otel_adi | e }}')">
             Yeni Lokasyon
           </button>
-          <a class="btn ghost sm green" href="/servisler/new?customer_id={{ c.id }}">Yeni Servis</a>
+          <a class="btn ghost sm green" href="/servisler/new?customer_id={{ c.public_id }}">Yeni Servis</a>
         </div>
       </div>
 
@@ -133,7 +133,7 @@
             </div>
 
             <div class="actions tree-actions">
-              <a class="btn ghost sm green" href="/servisler/new?customer_id={{ c.id }}&amp;location_id={{ loc_id }}">
+              <a class="btn ghost sm green" href="/servisler/new?customer_id={{ c.public_id }}&amp;location_id={{ loc_id }}">
                 Yeni Servis
               </a>
             </div>
@@ -185,7 +185,7 @@
                 </form>
                 {% endif %}
                 {% if show_commercial_actions %}
-                <a class="btn ghost sm green" href="/servisler/new?customer_id={{ c.id }}{% if srv.location_id is not none %}&amp;location_id={{ srv.location_id }}{% endif %}">Yeni Servis Ekle</a>
+                <a class="btn ghost sm green" href="/servisler/new?customer_id={{ c.public_id }}{% if srv.location_id is not none %}&amp;location_id={{ srv.location_id }}{% endif %}">Yeni Servis Ekle</a>
                 <span class="commercial-action-group" style="display:inline-flex;gap:6px;align-items:center;padding:2px 6px;border:1px solid rgba(128,128,128,.25);border-radius:8px">
                   <a class="btn ghost sm" href="/services/{{ srv.id }}?mode=upgrade#commercial-actions">Upgrade</a>
                   <a class="btn ghost sm" href="/services/{{ srv.id }}?mode=downgrade#commercial-actions">Downgrade</a>
@@ -252,7 +252,7 @@
                 </form>
                 {% endif %}
                 {% if show_commercial_actions %}
-                <a class="btn ghost sm green" href="/servisler/new?customer_id={{ c.id }}{% if srv.location_id is not none %}&amp;location_id={{ srv.location_id }}{% endif %}">Yeni Servis Ekle</a>
+                <a class="btn ghost sm green" href="/servisler/new?customer_id={{ c.public_id }}{% if srv.location_id is not none %}&amp;location_id={{ srv.location_id }}{% endif %}">Yeni Servis Ekle</a>
                 <span class="commercial-action-group" style="display:inline-flex;gap:6px;align-items:center;padding:2px 6px;border:1px solid rgba(128,128,128,.25);border-radius:8px">
                   <a class="btn ghost sm" href="/services/{{ srv.id }}?mode=upgrade#commercial-actions">Upgrade</a>
                   <a class="btn ghost sm" href="/services/{{ srv.id }}?mode=downgrade#commercial-actions">Downgrade</a>
@@ -308,7 +308,7 @@
             </form>
             {% endif %}
             {% if show_commercial_actions %}
-            <a class="btn ghost sm green" href="/servisler/new?customer_id={{ c.id }}{% if srv.location_id is not none %}&amp;location_id={{ srv.location_id }}{% endif %}">Yeni Servis Ekle</a>
+            <a class="btn ghost sm green" href="/servisler/new?customer_id={{ c.public_id }}{% if srv.location_id is not none %}&amp;location_id={{ srv.location_id }}{% endif %}">Yeni Servis Ekle</a>
             <span class="commercial-action-group" style="display:inline-flex;gap:6px;align-items:center;padding:2px 6px;border:1px solid rgba(128,128,128,.25);border-radius:8px">
               <a class="btn ghost sm" href="/services/{{ srv.id }}?mode=upgrade#commercial-actions">Upgrade</a>
               <a class="btn ghost sm" href="/services/{{ srv.id }}?mode=downgrade#commercial-actions">Downgrade</a>
@@ -565,9 +565,10 @@
   }
 
   (function () {
-    const focusId = {{ focus_customer_id if focus_customer_id is defined and focus_customer_id is not none else 'null' }};
+    const focusId = {{ focus_customer_id | tojson if focus_customer_id is defined and focus_customer_id is not none else 'null' }};
     if (!focusId) return;
-    const group = document.getElementById("customer-group-" + focusId);
+    const group = document.querySelector('.tree-customer-group[data-public-id="' + focusId + '"]')
+      || document.getElementById("customer-group-" + focusId);
     if (!group) return;
     const customerBtn = group.querySelector(".customer-row .tree-toggle");
     openNode("cust-panel-" + focusId, customerBtn);

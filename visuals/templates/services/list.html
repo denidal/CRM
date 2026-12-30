@@ -9,9 +9,9 @@
   </div>
   <div class="toolbar" style="margin: 0">
     {% if customer %}
-    <a class="btn green" href="/servisler/new?customer_id={{ customer.id }}">+ Yeni Servis</a>
+    <a class="btn green" href="/servisler/new?customer_id={{ customer.public_id }}">+ Yeni Servis</a>
     <a class="btn" href="/servisler/export">Servisler Excel (.xlsx)</a>
-    <a class="btn ghost" href="/customers/{{ customer.id }}">Müşteri Kartı</a>
+    <a class="btn ghost" href="/customers/{{ customer.public_id }}">Müşteri Kartı</a>
     {% else %}
     <a class="btn green" href="/servisler/new">+ Yeni Servis</a>
     <a class="btn" href="/servisler/export">Servisler Excel (.xlsx)</a>
@@ -23,8 +23,8 @@
 {% if list_items %} {% for grp in list_items | groupby("musteri_no") %} {% set first_item = grp.list[0] %} {% set
 cust_code = grp.grouper or (first_item.musteri_no if first_item.musteri_no is defined and first_item.musteri_no else
 ("MST%03d" | format(first_item.customer_id or 0))) %} {% set cust_name = first_item.customer_name if
-first_item.customer_name is defined and first_item.customer_name else "" %} {% set cust_id = first_item.customer_id if
-first_item.customer_id is defined else "" %}
+first_item.customer_name is defined and first_item.customer_name else "" %} {% set cust_id = first_item.customer_public_id if
+first_item.customer_public_id is defined and first_item.customer_public_id else "" %}
 
 <section class="panel" style="margin-bottom: 16px">
   <div class="panel-head" style="margin-bottom: 12px">

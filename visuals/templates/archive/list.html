@@ -19,7 +19,7 @@
         <td>{{ row.service_type }}</td>
         <td>{{ row.sozlesme_bitis_tarihi or '—' }}</td>
         <td><span class="badge {{ row.remaining_tone }}">{{ row.remaining_label }}</span> · {{ row.status }}</td>
-        <td><a class="btn sm" href="/customers/{{ row.customer_id }}">Git</a></td>
+        <td><a class="btn sm" href="/customers/{{ row.customer_public_id }}">Git</a></td>
       </tr>
       {% else %}
       <tr><td colspan="6" class="muted">Arşiv kaydı yok.</td></tr>

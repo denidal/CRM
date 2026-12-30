@@ -35,7 +35,7 @@
       <tr>
         <td>{{ r.hat_no or '—' }}</td>
         <td>
-          {% if r.customer_id %}<a href="/customers/{{ r.customer_id }}">{{ r.customer_name }}</a>
+          {% if r.customer_id %}<a href="/customers/{{ r.customer_public_id }}">{{ r.customer_name }}</a>
           {% else %}{{ r.customer_name or '—' }}{% endif %}
         </td>
         <td>{{ r.subscriber or '—' }}</td>
@@ -45,7 +45,7 @@
         <td>{{ r.end or '—' }}</td>
         <td>
           {% if r.service_id %}<a class="btn sm ghost" href="/contracts/{{ r.service_id }}/edit">Aç</a>
-          {% elif r.customer_id %}<a class="btn sm ghost" href="/customers/{{ r.customer_id }}">Müşteri</a>
+          {% elif r.customer_id %}<a class="btn sm ghost" href="/customers/{{ r.customer_public_id }}">Müşteri</a>
           {% else %}<span class="muted">—</span>{% endif %}
         </td>
       </tr>
@@ -69,33 +69,43 @@
   <form class="search-bar" method="get" action="/btk">
     <input type="hidden" name="tab" value="oturum" />
     <select name="range">
-      <option>Son 1 saat</option>
-      <option>Son 2 saat</option>
-      <option>Son 6 saat</option>
-      <option>Son 12 saat</option>
-      <option>Son 24 saat</option>
+      {% for label in ['Son 1 saat', 'Son 2 saat', 'Son 6 saat', 'Son 12 saat', 'Son 24 saat'] %}
+      <option {% if range_label == label %}selected{% endif %}>{{ label }}</option>
+      {% endfor %}
     </select>
     <select name="session_status">
-      <option>Tümü</option>
-      <option>Start</option>
-      <option>End</option>
-      <option>Update</option>
+      {% for label in ['Tümü', 'Start', 'End', 'Update'] %}
+      <option {% if session_status == label %}selected{% endif %}>{{ label }}</option>
+      {% endfor %}
     </select>
     <select name="user"><option>Tüm kullanıcılar</option></select>
     <input type="search" name="q" value="{{ q }}" placeholder="Ara..." />
     <button class="btn ghost" type="submit">Filtrele</button>
   </form>
-  <p class="hint">Faz 0: oturum satırları RADIUS AAA’dan gelir. Aşağıdaki buton log dosyasını üretir.</p>
+  <p class="hint">Oturum satırları RADIUS AAA kaydından gelir. RADIUS kapalıysa liste boş kalır; log dosyası yine üretilebilir.</p>
   <div id="msg" class="hint"></div>
   <table class="table">
     <thead>
       <tr>
         <th>Kullanıcı</th><th>IP</th><th>Durum</th><th>Başlangıç</th>
-        <th>Log Tarihi</th><th>Süre</th><th>Upload</th><th>Download</th><th>Session ID</th>
+        <th>Log Tarihi</th><th>Upload</th><th>Download</th><th>Session ID</th>
       </tr>
     </thead>
     <tbody>
-      <tr><td colspan="9" class="muted">RADIUS bağlı değilse oturum satırı boş kalır. Worker / API ile dosya üretilebilir.</td></tr>
+      {% for s in oturum_rows or [] %}
+      <tr>
+        <td>{{ s.kullaniciAdi or '—' }}</td>
+        <td>{{ s.ipAdres or '—' }}</td>
+        <td>{{ s.oturumDurum or '—' }}</td>
+        <td>{{ s.oturumBaslamaTarihi or '—' }}</td>
+        <td>{{ s.oturumLogTarihi or '—' }}</td>
+        <td>{{ s.uploadByte or 0 }}</td>
+        <td>{{ s.downloadByte or 0 }}</td>
+        <td>{{ s.acctuniqueid or '—' }}</td>
+      </tr>
+      {% else %}
+      <tr><td colspan="8" class="muted">Oturum kaydı yok.</td></tr>
+      {% endfor %}
     </tbody>
   </table>
 </section>
@@ -139,7 +149,13 @@
         <td>{{ '✓' if (o.ftp_uploaded if o is mapping else o.ftp_uploaded) else '—' }}</td>
         <td>{{ '✓' if (o.sftp_uploaded if o is mapping else o.sftp_uploaded) else '—' }}</td>
         <td class="muted">{{ o.created_at if o is mapping else o.created_at }}</td>
-        <td><span class="muted">—</span></td>
+        <td>
+          {% if o.id is not none %}
+          <a class="btn sm ghost" href="/btk/logs/{{ o.id }}/download">İndir</a>
+          {% else %}
+          <span class="muted">—</span>
+          {% endif %}
+        </td>
       </tr>
       {% else %}
       <tr><td colspan="7" class="muted">Henüz log yok.</td></tr>
@@ -155,10 +171,21 @@
     <h2>IP Blok Logları</h2>
     <div class="toolbar" style="margin:0">
       <button class="btn" type="button" onclick="runJob('ip_block')">Manuel Log Gönder</button>
-      <a class="btn ghost" href="/api/btk/preview/ip-block" target="_blank">BTK Export</a>
-      <a class="btn green" href="/btk?tab=ipblok">Yeni IP Blok</a>
+      <a class="btn ghost" href="/btk/export/ip-block">BTK Export</a>
     </div>
   </div>
+  <form method="post" action="/btk/ip-blocks" class="srv-form-grid" style="margin-bottom:14px">
+    <div class="field"><label>Operatör</label><input name="operator" /></div>
+    <div class="field"><label>IP Başlangıç</label><input name="ip_start" required /></div>
+    <div class="field"><label>IP Bitiş</label><input name="ip_end" required /></div>
+    <div class="field"><label>Hizmet Tipi</label><input name="service_type" value="0" /></div>
+    <div class="field"><label>NAT</label><input name="nat_application" value="0" /></div>
+    <div class="field"><label>Tahsis Başlangıç</label><input type="datetime-local" name="allocation_start_date" /></div>
+    <div class="field"><label>Tahsis Bitiş</label><input type="datetime-local" name="allocation_end_date" /></div>
+    <div class="field"><label>Tip</label><input name="ip_block_type" value="S" /></div>
+    <div class="field"><label>Lokasyon</label><input name="usage_location" /></div>
+    <div class="field"><button class="btn green" type="submit">Yeni IP Blok</button></div>
+  </form>
   <form class="search-bar" method="get" action="/btk">
     <input type="hidden" name="tab" value="ipblok" />
     <input type="search" name="q" value="{{ q }}" placeholder="IP / lokasyon ara..." />

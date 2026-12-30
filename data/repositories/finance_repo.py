@@ -22,6 +22,11 @@ class FinanceRepository:
         from data.config.db import init_schema, is_postgres
 
         if is_postgres():
+            from sqlalchemy import inspect
+
+            inspector = inspect(self.db.get_bind())
+            if inspector.has_table("financial_invoices") and inspector.has_table("financial_invoice_items"):
+                return
             init_schema()
             return
         self.db.execute(

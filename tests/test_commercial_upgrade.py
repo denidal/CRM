@@ -72,7 +72,7 @@ class CommercialUpgradeTests(unittest.TestCase):
             self.assertEqual(log["action_kind"], "upgrade")
             self.assertTrue(log["before_snapshot"])
             self.assertTrue(log["after_snapshot"])
-            self.assertIn("teklif", log["note"])
+            self.assertEqual(log["note"], "Upgrade")
         finally:
             if sale is not None and snapshot is not None:
                 for key, value in snapshot.items():

@@ -53,7 +53,10 @@ class IpReleaseTests(unittest.TestCase):
                     text("SELECT id, status, service_sale_id FROM ip_pool WHERE id IN (1, 2) ORDER BY id")
                 ).mappings()
             ]
-            sale = ServiceSale(customer_id=1, service_type="internet", status="teklif")
+            customer_row = db.execute(text("SELECT id FROM customers ORDER BY id LIMIT 1")).first()
+            if not customer_row:
+                self.skipTest("customer missing")
+            sale = ServiceSale(customer_id=int(customer_row[0]), service_type="internet", status="teklif")
             db.add(sale)
             db.commit()
             db.refresh(sale)

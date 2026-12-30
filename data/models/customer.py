@@ -24,6 +24,7 @@ class Customer(Base):
     __tablename__ = "customers"
 
     id: Mapped[int] = mapped_column(Integer, primary_key=True, autoincrement=True)
+    public_id: Mapped[Optional[str]] = mapped_column(String(32), nullable=True, unique=True, index=True)
     musteri_no: Mapped[Optional[str]] = mapped_column(String(50), nullable=True, unique=True, index=True)
     otel_adi: Mapped[str] = mapped_column(String(255), nullable=False)
     otel_adi_key: Mapped[Optional[str]] = mapped_column(String(280), nullable=True, unique=True, index=True)

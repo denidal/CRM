@@ -15,7 +15,7 @@ set customer_services_list = services if services is defined and services else [
   <div>
     <h1>{{ customer.otel_adi }}</h1>
     <div class="page-meta">
-      Müşteri Kartı · ID #{{ customer.id }} {% if customer.musteri_no %} ·
+      Müşteri Kartı {% if customer.musteri_no %} ·
       <span class="badge blue">{{ customer.musteri_no }}</span>{% endif %}
     </div>
   </div>
@@ -23,7 +23,7 @@ set customer_services_list = services if services is defined and services else [
     {% if can_edit_card %}
     <button type="button" class="btn green" id="customer-edit-btn" onclick="toggleCustomerEdit()">Düzenle</button>
     {% endif %}
-    <a class="btn green" href="/servisler/new?customer_id={{ customer.id }}">+ Yeni Servis / Sipariş</a>
+    <a class="btn green" href="/servisler/new?customer_id={{ customer.public_id }}">+ Yeni Servis / Sipariş</a>
     <a class="btn ghost" href="/servisler">Servisler</a>
     <a class="btn ghost" href="/customers">Liste</a>
   </div>
@@ -119,7 +119,7 @@ set customer_services_list = services if services is defined and services else [
 {% if can_edit_card %}
 <section class="panel" id="musteri-karti-duzenle" {% if not edit_open %}style="display:none"{% endif %}>
   <div class="panel-head"><h2>Müşteri Kartını Güncelle</h2></div>
-  <form id="customer-card-edit-form" method="post" action="/customers/{{ customer.id }}/update" enctype="multipart/form-data" class="panel" style="margin:0;padding:0;border:0;box-shadow:none">
+  <form id="customer-card-edit-form" method="post" action="/customers/{{ customer.public_id }}/update" enctype="multipart/form-data" class="panel" style="margin:0;padding:0;border:0;box-shadow:none">
     <input type="hidden" name="draft_id" value="{{ draft_id or '' }}" />
     <div class="grid-3">
       <div class="field">
@@ -265,7 +265,7 @@ set customer_services_list = services if services is defined and services else [
     <button
       type="button"
       class="btn ghost sm"
-      onclick="openLocationModal({{ customer.id }}, '{{ customer.otel_adi | e }}')">
+      onclick="openLocationModal('{{ customer.public_id }}', '{{ customer.otel_adi | e }}')">
       + Lokasyon Ekle
     </button>
   </div>
@@ -383,7 +383,7 @@ set customer_services_list = services if services is defined and services else [
             </form>
             {% endif %}
             {% if show_commercial_actions %}
-            <a class="btn ghost sm green" href="/servisler/new?customer_id={{ customer.id }}">Yeni Servis Ekle</a>
+            <a class="btn ghost sm green" href="/servisler/new?customer_id={{ customer.public_id }}">Yeni Servis Ekle</a>
             <span class="commercial-action-group" style="display:inline-flex;gap:6px;align-items:center;padding:2px 6px;border:1px solid rgba(128,128,128,.25);border-radius:8px">
               <a class="btn ghost sm" href="/services/{{ s.id }}?mode=upgrade#commercial-actions">Upgrade</a>
               <a class="btn ghost sm" href="/services/{{ s.id }}?mode=downgrade#commercial-actions">Downgrade</a>
@@ -469,7 +469,7 @@ set customer_services_list = services if services is defined and services else [
           </form>
           {% endif %}
           {% if show_commercial_actions %}
-          <a class="btn ghost sm green" href="/servisler/new?customer_id={{ customer.id }}">Yeni Servis Ekle</a>
+          <a class="btn ghost sm green" href="/servisler/new?customer_id={{ customer.public_id }}">Yeni Servis Ekle</a>
           <span class="commercial-action-group" style="display:inline-flex;gap:6px;align-items:center;padding:2px 6px;border:1px solid rgba(128,128,128,.25);border-radius:8px">
             <a class="btn ghost sm" href="/services/{{ s.id }}?mode=upgrade#commercial-actions">Upgrade</a>
             <a class="btn ghost sm" href="/services/{{ s.id }}?mode=downgrade#commercial-actions">Downgrade</a>
@@ -541,7 +541,7 @@ per_srv_list}) %} {% endif %} {% endfor %}
   <form
     id="sent-contract-form"
     method="post"
-    action="/customers/{{ customer.id }}/sent-contract"
+    action="/customers/{{ customer.public_id }}/sent-contract"
     enctype="multipart/form-data"
     style="
       display: grid;
@@ -589,7 +589,7 @@ per_srv_list}) %} {% endif %} {% endfor %}
   <form
     id="msa-upload-form"
     method="post"
-    action="/customers/{{ customer.id }}/documents"
+    action="/customers/{{ customer.public_id }}/documents"
     enctype="multipart/form-data"
     style="
       display: flex;
@@ -799,9 +799,9 @@ per_srv_list}) %} {% endif %} {% endfor %}
     };
   })();
   if (window.crmBindFileDraft) {
-    window.crmBindFileDraft(document.getElementById("sent-contract-form"), { scope: "customer-sent-contract-{{ customer.id }}" });
-    window.crmBindFileDraft(document.getElementById("msa-upload-form"), { scope: "customer-msa-{{ customer.id }}" });
-    window.crmBindFileDraft(document.getElementById("customer-card-edit-form"), { scope: "customer-card-{{ customer.id }}" });
+    window.crmBindFileDraft(document.getElementById("sent-contract-form"), { scope: "customer-sent-contract-{{ customer.public_id }}" });
+    window.crmBindFileDraft(document.getElementById("msa-upload-form"), { scope: "customer-msa-{{ customer.public_id }}" });
+    window.crmBindFileDraft(document.getElementById("customer-card-edit-form"), { scope: "customer-card-{{ customer.public_id }}" });
   }
   window.toggleCustomerEdit = function () {
     const panel = document.getElementById("musteri-karti-duzenle");

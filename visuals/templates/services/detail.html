@@ -8,7 +8,7 @@
 {% set svc_contracts = contracts if contracts is defined and contracts else (svc_docs | selectattr('doc_type', 'in', ['servis_sozlesmesi', 'sozlesme', 'msa']) | list) %}
 {% set show_commercial = show_commercial if show_commercial is defined else true %}
 {% set can_mutate = can_mutate if can_mutate is defined else true %}
-{% set can_edit = can_edit if can_edit is defined else can_mutate %}
+{% set can_edit = can_edit if can_edit is defined else false %}
 {% set is_teknik = is_teknik if is_teknik is defined else false %}
 {% set can_claim = can_claim if can_claim is defined else false %}
 {% set can_assign = can_assign if can_assign is defined else false %}
@@ -27,7 +27,7 @@
     </div>
     <div class="page-meta">
       Servis ID #{{ row.id }} · Müşteri:
-      <a href="/customers/{{ row.customer_id }}"><strong>{{ row.customer_name }}</strong></a>
+      <a href="/customers/{{ row.customer_public_id or customer.public_id }}"><strong>{{ row.customer_name }}</strong></a>
       {% if row.musteri_no %} · <span class="badge blue">{{ row.musteri_no }}</span>{% endif %} ·
       <strong>AccMnger:</strong> {{ manager_val }}
     </div>
@@ -52,7 +52,7 @@
     {% if can_edit %}
     <button type="button" class="btn green" id="toggle-edit-btn" onclick="toggleEditMode()">Düzenle</button>
     {% endif %}
-    <a class="btn ghost" href="/servisler?customer_id={{ row.customer_id }}">Servisler</a>
+    <a class="btn ghost" href="/servisler?customer_id={{ row.customer_public_id or customer.public_id }}">Servisler</a>
     <a class="btn ghost" href="/customers">Müşteri & Servisler</a>
   </div>
 </div>
@@ -193,6 +193,9 @@
       </div>
       <div class="srv-item">
         <span class="srv-label">B Ucu</span><span class="srv-val">{{ row.b_ucu if row.b_ucu is not none else (row.b_lokasyon_adi if row.b_lokasyon_adi is not none else '—') }}</span>
+      </div>
+      <div class="srv-item">
+        <span class="srv-label">Devre No</span><span class="srv-val">{{ row.hat_no or '—' }}</span>
       </div>
       <div class="srv-item">
         <span class="srv-label">RADIUS Kullanıcı</span><span class="srv-val">{{ row.radius_username or '—' }}</span>
@@ -620,27 +623,39 @@
 </section>
 {% endif %}
 
-{% if sale.status_logs %}
-<section class="panel srv-card">
+{% set history_logs = status_logs if status_logs is defined else sale.status_logs %}
+{% set history_page = status_log_page if status_log_page is defined else 1 %}
+{% set history_pages = status_log_pages if status_log_pages is defined else 1 %}
+{% if history_logs %}
+<section class="panel srv-card" id="status-history">
   <div class="panel-head"><h2>Statü Geçmişi</h2></div>
   <div class="srv-logs">
-    {% for log in sale.status_logs %}
+    {% for log in history_logs %}
     <div class="srv-log-row">
       <span><strong>{{ log.old_status or '—' }}</strong> → <span class="badge blue">{{ log.new_status }}</span></span>
       <span class="muted">
         {% set actor_role = log.actor_role if log.actor_role is not none else (log.changed_by if log.changed_by is not none else 'sistem') %}
         {% set actor_name = log.actor_name if log.actor_name is not none else none %}
+        {% set short_note = log|short_status_note %}
         {{ actor_role }}{% if actor_name is not none %}: {{ actor_name }}{% endif %}
-        {% if log.target_user_name is not none %} · hedef: {{ log.target_user_name }}{% endif %}
-        {% if log.action_kind is not none %} · {{ log.action_kind }}{% endif %}
-        {% if log.note is not none %} — {{ log.note }}{% endif %}
-        {% if log.action_kind in ['upgrade', 'downgrade', 'iptal'] and log.before_snapshot is not none %} · önce: {{ log.before_snapshot }}{% endif %}
-        {% if log.action_kind in ['upgrade', 'downgrade', 'iptal'] and log.after_snapshot is not none %} · sonra: {{ log.after_snapshot }}{% endif %}
+        {% if log.target_user_name is not none %} · {{ log.target_user_name }}{% endif %}
+        {% if short_note %} · {{ short_note }}{% endif %}
       </span>
       <span class="muted">{{ log.changed_at.strftime('%Y-%m-%d %H:%M') if log.changed_at else '' }}</span>
     </div>
     {% endfor %}
   </div>
+  {% if history_pages > 1 %}
+  <div class="doc-pager">
+    {% if history_page > 1 %}
+    <a class="btn ghost sm" href="?log_page={{ history_page - 1 }}#status-history">Önceki</a>
+    {% endif %}
+    <span class="muted">Sayfa {{ history_page }} / {{ history_pages }}</span>
+    {% if history_page < history_pages %}
+    <a class="btn ghost sm" href="?log_page={{ history_page + 1 }}#status-history">Sonraki</a>
+    {% endif %}
+  </div>
+  {% endif %}
 </section>
 {% endif %}
 

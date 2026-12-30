@@ -136,7 +136,7 @@ overdue_invoices_count is defined and overdue_invoices_count else 'Paraşüt ent
             {{ row.money if row.money is defined and row.money else ((row.fiyat ~ ' ' ~ (row.para_birimi or 'TL')) if
             row.fiyat is defined and row.fiyat is not none else '—') }}
           </td>
-          <td><a class="btn sm" href="/customers/{{ row.customer_id }}">Aç</a></td>
+          <td><a class="btn sm" href="/customers/{{ row.customer_public_id }}">Aç</a></td>
         </tr>
         {% else %}
         <tr>

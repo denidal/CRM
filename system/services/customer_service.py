@@ -201,6 +201,13 @@ class CustomerService:
     def list_customers(self, q: str | None = None, durum: str | None = "aktif") -> list[Customer]:
         return self.repo.list(q=q, durum=durum)
 
+    def get_by_public_id(self, public_id: str) -> Customer | None:
+        from system.domain.customer_public import is_public_customer_id
+
+        if not is_public_customer_id(public_id):
+            return None
+        return self.repo.get_by_public_id(public_id)
+
     def get(self, customer_id: int) -> Customer | None:
         return self.repo.get(customer_id)
 
@@ -574,6 +581,9 @@ class CustomerService:
                 data["yetkili_kisi"] = full_name
         existing_nos = set(self.db.execute(select(Customer.musteri_no)).scalars().all())
         data["musteri_no"] = next_if_customer_code(existing_nos)
+        from system.domain.customer_public import new_customer_public_id
+
+        data["public_id"] = new_customer_public_id()
 
         data.setdefault("durum", "aktif")
         try:

@@ -97,7 +97,7 @@
           {% for c in customers or [] %} {% set cid_code = c.musteri_no or ("IF%04d" | format(c.id)) %} {% set
           is_selected = (selected_customer_id is not none) and ((selected_customer_id | string) == (c.id | string)) %}
           <option
-            value="{{ c.id }}"
+            value="{{ c.public_id or c.id }}"
             data-musteri-id="{{ cid_code }}"
             data-musteri-name="{{ c.otel_adi or c.firma_unvan or c.yetkili_adi or ('Müşteri #' ~ c.id) }}"
             data-address="{{ c.otel_adres or '' }}"

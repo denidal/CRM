@@ -9,7 +9,7 @@ from urllib.parse import quote
 from fastapi import APIRouter, Depends, Form, HTTPException, Request
 from fastapi.responses import HTMLResponse, RedirectResponse
 from fastapi.templating import Jinja2Templates
-from sqlalchemy import select
+from sqlalchemy import func, select
 from sqlalchemy.orm import Session, selectinload
 from fastapi.responses import HTMLResponse, RedirectResponse, Response
 
@@ -19,7 +19,7 @@ from fastapi.responses import JSONResponse
 
 from data.config.db import get_db
 from data.models.ip_block import IpBlock
-from data.models.service_sale import ServiceSale
+from data.models.service_sale import ServiceSale, ServiceStatusLog
 from data.repositories.iss_repo import IssRepository
 from data.repositories.pop_repo import PopRepository
 from system.domain.abone_flow import HIZMET_TIPLERI
@@ -27,12 +27,14 @@ from system.services.abone_service import AboneService
 from system.services.customer_service import CustomerService
 from system.services.service_sale_service import ServiceSaleService
 from visuals.helpers import (
+    STATUS_LOG_PAGE_SIZE,
     hotspot_paketleri,
     internet_hizleri,
     is_ready_status,
     money,
     remaining_days,
     sale_dict,
+    short_status_note,
     sozlesme_sureleri,
 )
 
@@ -40,6 +42,7 @@ COMPANY_NAME = os.getenv("COMPANY_NAME") or os.getenv("BTK_OPERATOR_NAME") or "C
 
 TEMPLATES_DIR = Path(__file__).resolve().parents[1] / "templates"
 templates = Jinja2Templates(directory=str(TEMPLATES_DIR))
+templates.env.filters["short_status_note"] = short_status_note
 router = APIRouter()
 
 MUSTERI_TIPLERI = [
@@ -58,6 +61,14 @@ def _customer_code_map(db: Session) -> dict[int, str]:
     return {
         c.id: (c.musteri_no or f"MST{c.id:03d}")
         for c in CustomerService(db).list_customers(durum=None)
+    }
+
+
+def _customer_public_map(db: Session) -> dict[int, str]:
+    return {
+        c.id: c.public_id
+        for c in CustomerService(db).list_customers(durum=None)
+        if c.public_id
     }
 
 
@@ -93,6 +104,38 @@ def _page_user(request: Request) -> dict:
 
 def _forbidden(detail: str = "Bu kayda erişim yok.") -> HTMLResponse:
     return HTMLResponse(detail, status_code=403)
+
+
+def _customer_page_url(customer) -> str:
+    public_id = getattr(customer, "public_id", None)
+    if public_id:
+        return f"/customers/{public_id}"
+    return "/customers"
+
+
+def _resolve_customer_ref(db: Session, customer_ref: str):
+    raw = (customer_ref or "").strip()
+    if not raw or raw.isdigit():
+        return None
+    return CustomerService(db).get_by_public_id(raw)
+
+
+def _require_customer_page(db: Session, request: Request, customer_ref: str):
+    from system.auth.rbac import can_access_customer
+
+    customer = _resolve_customer_ref(db, customer_ref)
+    if customer is None:
+        return None, HTMLResponse("Müşteri bulunamadı", status_code=404)
+    if not can_access_customer(db, _page_user(request), customer.id):
+        return None, _forbidden("Bu müşteri kaydına erişim yok.")
+    return customer, None
+
+
+def _bind_customer_ref(db: Session, request: Request, customer_ref: str):
+    customer, error = _require_customer_page(db, request, customer_ref)
+    if error:
+        return None, None, error
+    return customer.public_id or customer_ref, int(customer.id), None
 
 
 def _teknik_users(db: Session) -> list[dict]:
@@ -187,6 +230,9 @@ def _enrich_rows(
     for s in sales:
         d = sale_dict(s)
         d["customer_name"] = names.get(s.customer_id, f"#{s.customer_id}")
+        if not d.get("customer_public_id"):
+            customer = getattr(s, "customer", None)
+            d["customer_public_id"] = getattr(customer, "public_id", None)
         if codes is not None:
             d["musteri_no"] = codes.get(s.customer_id, f"MST{s.customer_id:03d}")
         if assigned_ips is not None:
@@ -500,6 +546,7 @@ def _build_customer_service_tree(
         rows.append(
             {
                 "id": c.id,
+                "public_id": c.public_id,
                 "otel_adi": c.otel_adi,
                 "firma_unvan": c.firma_unvan,
                 "musteri_no": c.musteri_no,
@@ -1074,7 +1121,7 @@ def servisler_list(
     type: str | None = None,
     urgent: int = 0,
     export: str | None = None,
-    customer_id: int | None = None,
+    customer_id: str | None = None,
     db: Session = Depends(get_db),
 ):
     user = _page_user(request)
@@ -1122,7 +1169,7 @@ def servisler_list(
 @router.get("/servisler/new", response_class=HTMLResponse)
 def servis_new_form(
     request: Request,
-    customer_id: int | None = None,
+    customer_id: str | None = None,
     location_id: int | None = None,
     db: Session = Depends(get_db),
 ):
@@ -1134,8 +1181,13 @@ def servis_new_form(
     user = _page_user(request)
     if role_of(user) == TEKNIK:
         return _forbidden("Servis oluşturma bu rol için kapalı.")
-    if customer_id and not can_access_customer(db, user, customer_id):
-        return _forbidden("Bu müşteri kaydına erişim yok.")
+    if customer_id:
+        resolved = _resolve_customer_ref(db, customer_id)
+        if resolved is None:
+            return HTMLResponse("Müşteri bulunamadı", status_code=404)
+        if not can_access_customer(db, user, resolved.id):
+            return _forbidden("Bu müşteri kaydına erişim yok.")
+        customer_id = resolved.id
     svc_sales = ServiceSaleService(db)
     try:
         fin = FinanceService(db)
@@ -1354,7 +1406,7 @@ async def _read_upload_item(upload: UploadFile | None) -> dict | None:
 @router.post("/servisler/new")
 async def servis_create(
     request: Request,
-    customer_id: int = Form(...),
+    customer_id: str = Form(...),
     product_id: str = Form(""),
     location_id: str = Form(""),
     lokasyon_adi: str = Form(""),
@@ -1412,6 +1464,10 @@ async def servis_create(
     user = _page_user(request)
     if role_of(user) == TEKNIK:
         return _forbidden("Servis oluşturma bu rol için kapalı.")
+    resolved_customer = _resolve_customer_ref(db, str(customer_id))
+    if resolved_customer is None:
+        return HTMLResponse("Müşteri bulunamadı", status_code=404)
+    customer_id = resolved_customer.id
     if not can_access_customer(db, user, customer_id):
         return _forbidden("Bu müşteri kaydına erişim yok.")
 
@@ -1680,17 +1736,16 @@ async def servis_create(
 from fastapi import Depends, File, Form, Request, UploadFile
 
 @router.post("/customers/{customer_id}/archive")
-def customer_archive(customer_id: int, request: Request, db: Session = Depends(get_db)):
-    from system.auth.rbac import assert_customer_access, is_admin
+def customer_archive(customer_id: str, request: Request, db: Session = Depends(get_db)):
+    from system.auth.rbac import is_admin
 
     user = _page_user(request)
     if not is_admin(user):
         return _forbidden("Arşivleme yalnızca yönetici içindir.")
-    try:
-        assert_customer_access(db, user, customer_id)
-    except HTTPException as exc:
-        return _forbidden(str(exc.detail))
-    CustomerService(db).repo.archive(customer_id)
+    customer, error = _require_customer_page(db, request, customer_id)
+    if error:
+        return error
+    CustomerService(db).repo.archive(customer.id)
     return RedirectResponse("/customers", status_code=303)
 
 
@@ -1745,7 +1800,7 @@ from starlette.datastructures import UploadFile as StarletteUploadFile
 @router.post("/customers/{customer_id}/documents")
 async def customer_upload_document(
     request: Request,
-    customer_id: int,
+    customer_id: str,
     document: UploadFile | None = File(None),
     file: UploadFile | None = File(None),
     doc_type: str = Form("msa"),
@@ -1755,8 +1810,9 @@ async def customer_upload_document(
     from system.auth.rbac import can_access_customer, can_edit_customer_card
 
     user = _page_user(request)
-    if not can_access_customer(db, user, customer_id):
-        return _forbidden("Bu müşteri kaydına erişim yok.")
+    public_ref, customer_id, error = _bind_customer_ref(db, request, customer_id)
+    if error:
+        return error
     if not can_edit_customer_card(user):
         return _forbidden("Müşteri kartı bu rol için kapalı.")
     upload = document or file
@@ -1770,7 +1826,7 @@ async def customer_upload_document(
     staged_upload = staged_as_upload(merged.get("document"))
     if staged_upload is None:
         return RedirectResponse(
-            f"/customers/{customer_id}?doc_error={quote('MSA dosyası seçilmedi.')}&draft_id={draft_token}#msa-upload-form",
+            f"/customers/{public_ref}?doc_error={quote('MSA dosyası seçilmedi.')}&draft_id={draft_token}#msa-upload-form",
             status_code=303,
         )
 
@@ -1801,20 +1857,20 @@ async def customer_upload_document(
     except ValueError as exc:
         db.rollback()
         return RedirectResponse(
-            f"/customers/{customer_id}?doc_error={quote(str(exc))}&draft_id={draft_token}#msa-upload-form",
+            f"/customers/{public_ref}?doc_error={quote(str(exc))}&draft_id={draft_token}#msa-upload-form",
             status_code=303,
         )
     except Exception:
         db.rollback()
         raise
 
-    return RedirectResponse(f"/customers/{customer_id}#contracts-archive", status_code=303)
+    return RedirectResponse(f"/customers/{public_ref}#contracts-archive", status_code=303)
 
 
 @router.post("/customers/{customer_id}/sent-contract")
 async def customer_sent_contract(
     request: Request,
-    customer_id: int,
+    customer_id: str,
     gonderilen_sozlesme: UploadFile | None = File(None),
     yetkili_kimlik: UploadFile | None = File(None),
     gonderilen_sozlesme_adi: str = Form(""),
@@ -1826,8 +1882,9 @@ async def customer_sent_contract(
     from system.auth.rbac import can_access_customer, can_edit_customer_card
 
     user = _page_user(request)
-    if not can_access_customer(db, user, customer_id):
-        return _forbidden("Bu müşteri kaydına erişim yok.")
+    public_ref, customer_id, error = _bind_customer_ref(db, request, customer_id)
+    if error:
+        return error
     if not can_edit_customer_card(user):
         return _forbidden("Müşteri kartı bu rol için kapalı.")
     draft_token = ensure_draft_id(draft_id or f"sent{customer_id}")
@@ -1870,10 +1927,10 @@ async def customer_sent_contract(
     except ValueError as exc:
         db.rollback()
         return RedirectResponse(
-            f"/customers/{customer_id}?card_error={quote(str(exc))}&draft_id={draft_token}#gonderilen-sozlesme",
+            f"/customers/{public_ref}?card_error={quote(str(exc))}&draft_id={draft_token}#gonderilen-sozlesme",
             status_code=303,
         )
-    return RedirectResponse(f"/customers/{customer_id}#gonderilen-sozlesme", status_code=303)
+    return RedirectResponse(f"/customers/{public_ref}#gonderilen-sozlesme", status_code=303)
 
 
 @router.post("/customers/new")
@@ -1930,7 +1987,7 @@ async def customer_create_submit(
         c = CustomerService(db).create(form, addresses=addresses, documents=uploaded_files)
         apply_created_customer_scope(db, user, c)
         clear_draft(draft_token)
-        return RedirectResponse(f"/customers/{c.id}", status_code=303)
+        return RedirectResponse(_customer_page_url(c), status_code=303)
     except (DuplicateCustomerNameError, ValueError) as exc:
         staged_names = stage_files(draft_token, uploaded_files)
         status = 409 if isinstance(exc, DuplicateCustomerNameError) else 400
@@ -1951,12 +2008,13 @@ async def customer_create_submit(
         )
     
 @router.get("/customers/{customer_id}", response_class=HTMLResponse)
-def customer_detail(request: Request, customer_id: int, db: Session = Depends(get_db)):
+def customer_detail(request: Request, customer_id: str, db: Session = Depends(get_db)):
     from system.auth.rbac import can_access_customer
 
     user = _page_user(request)
-    if not can_access_customer(db, user, customer_id):
-        return _forbidden("Bu müşteri kaydına erişim yok.")
+    public_ref, customer_id, error = _bind_customer_ref(db, request, customer_id)
+    if error:
+        return error
     svc = CustomerService(db)
     try:
         customer = svc.ensure_addresses(customer_id)
@@ -2183,6 +2241,40 @@ def _catalog_change_options(db: Session, sale) -> list[dict[str, object]]:
     return options
 
 
+def _status_history_context(db: Session, request: Request, service_id: int) -> dict[str, object]:
+    raw_page = (request.query_params.get("log_page") or "1").strip()
+    try:
+        page = int(raw_page)
+    except ValueError:
+        page = 1
+    page = max(1, page)
+    total = int(
+        db.scalar(
+            select(func.count())
+            .select_from(ServiceStatusLog)
+            .where(ServiceStatusLog.service_sale_id == service_id)
+        )
+        or 0
+    )
+    pages = max(1, (total + STATUS_LOG_PAGE_SIZE - 1) // STATUS_LOG_PAGE_SIZE)
+    page = min(page, pages)
+    logs = list(
+        db.scalars(
+            select(ServiceStatusLog)
+            .where(ServiceStatusLog.service_sale_id == service_id)
+            .order_by(ServiceStatusLog.changed_at.desc(), ServiceStatusLog.id.desc())
+            .offset((page - 1) * STATUS_LOG_PAGE_SIZE)
+            .limit(STATUS_LOG_PAGE_SIZE)
+        ).all()
+    )
+    return {
+        "status_logs": logs,
+        "status_log_page": page,
+        "status_log_pages": pages,
+        "status_log_total": total,
+    }
+
+
 def _next_lifecycle_action(sale, documents: list) -> dict[str, object] | None:
     from system.domain.status_flow import STEP_ACTORS, audit_field, next_forward_status
 
@@ -2294,14 +2386,12 @@ def _generate_unique_location_code(customer_id: int, existing_codes: set[str] | 
 @router.post("/customers/{customer_id}/locations/json")
 async def customer_add_location_json(
     request: Request,
-    customer_id: int,
+    customer_id: str,
     db: Session = Depends(get_db),
 ):
-    from system.auth.rbac import can_access_customer
-
-    user = _page_user(request)
-    if not can_access_customer(db, user, customer_id):
-        return JSONResponse({"ok": False, "error": "Bu müşteri kaydına erişim yok."}, status_code=403)
+    public_ref, customer_id, error = _bind_customer_ref(db, request, customer_id)
+    if error:
+        return JSONResponse({"ok": False, "error": "Müşteri bulunamadı"}, status_code=error.status_code)
     content_type = request.headers.get("content-type", "")
     payload = await request.json() if "application/json" in content_type else dict(await request.form())
 
@@ -2350,12 +2440,13 @@ async def customer_add_location_json(
     )
 
 @router.post("/customers/{customer_id}/update")
-async def customer_update(request: Request, customer_id: int, db: Session = Depends(get_db)):
+async def customer_update(request: Request, customer_id: str, db: Session = Depends(get_db)):
     from system.auth.rbac import can_access_customer, can_edit_customer_card
 
     user = _page_user(request)
-    if not can_access_customer(db, user, customer_id):
-        return _forbidden("Bu müşteri kaydına erişim yok.")
+    public_ref, customer_id, error = _bind_customer_ref(db, request, customer_id)
+    if error:
+        return error
     if not can_edit_customer_card(user):
         return _forbidden("Müşteri kartı bu rol için kapalı.")
     raw = await request.form()
@@ -2392,57 +2483,54 @@ async def customer_update(request: Request, customer_id: int, db: Session = Depe
             )
         db.commit()
         clear_draft(draft_token)
-        return RedirectResponse(f"/customers/{customer_id}", status_code=303)
+        return RedirectResponse(f"/customers/{public_ref}", status_code=303)
     except DuplicateCustomerNameError as exc:
         return RedirectResponse(
-            f"/customers/{customer_id}?card_error={quote(str(exc))}&draft_id={draft_token}#musteri-karti-duzenle",
+            f"/customers/{public_ref}?card_error={quote(str(exc))}&draft_id={draft_token}#musteri-karti-duzenle",
             status_code=303,
         )
     except ValueError as exc:
         db.rollback()
         return RedirectResponse(
-            f"/customers/{customer_id}?card_error={quote(str(exc))}&draft_id={draft_token}#musteri-karti-duzenle",
+            f"/customers/{public_ref}?card_error={quote(str(exc))}&draft_id={draft_token}#musteri-karti-duzenle",
             status_code=303,
         )
 
 
 @router.post("/customers/{customer_id}/addresses")
-async def customer_add_address(request: Request, customer_id: int, db: Session = Depends(get_db)):
-    from system.auth.rbac import can_access_customer
-
-    if not can_access_customer(db, _page_user(request), customer_id):
-        return _forbidden("Bu müşteri kaydına erişim yok.")
+async def customer_add_address(request: Request, customer_id: str, db: Session = Depends(get_db)):
+    public_ref, customer_id, error = _bind_customer_ref(db, request, customer_id)
+    if error:
+        return error
     form = dict(await request.form())
     form["is_primary"] = form.get("is_primary") in {"1", "true", "on", "yes"}
     try:
         CustomerService(db).add_address(customer_id, form)
-        return RedirectResponse(f"/customers/{customer_id}#addresses", status_code=303)
+        return RedirectResponse(f"/customers/{public_ref}#addresses", status_code=303)
     except ValueError as exc:
         return HTMLResponse(str(exc), status_code=400)
 
 
 @router.post("/customers/{customer_id}/addresses/{address_id}/delete")
-def customer_delete_address(customer_id: int, address_id: int, request: Request, db: Session = Depends(get_db)):
-    from system.auth.rbac import can_access_customer
-
-    if not can_access_customer(db, _page_user(request), customer_id):
-        return _forbidden("Bu müşteri kaydına erişim yok.")
+def customer_delete_address(customer_id: str, address_id: int, request: Request, db: Session = Depends(get_db)):
+    public_ref, customer_id, error = _bind_customer_ref(db, request, customer_id)
+    if error:
+        return error
     try:
         CustomerService(db).delete_address(address_id)
     except ValueError as exc:
         return HTMLResponse(str(exc), status_code=400)
-    return RedirectResponse(f"/customers/{customer_id}#addresses", status_code=303)
+    return RedirectResponse(f"/customers/{public_ref}#addresses", status_code=303)
 
 @router.post("/customers/{customer_id}/addresses/json")
 async def customer_add_address_json(
     request: Request,
-    customer_id: int,
+    customer_id: str,
     db: Session = Depends(get_db),
 ):
-    from system.auth.rbac import can_access_customer
-
-    if not can_access_customer(db, _page_user(request), customer_id):
-        return JSONResponse({"ok": False, "error": "Bu müşteri kaydına erişim yok."}, status_code=403)
+    public_ref, customer_id, error = _bind_customer_ref(db, request, customer_id)
+    if error:
+        return JSONResponse({"ok": False, "error": "Müşteri bulunamadı"}, status_code=error.status_code)
     content_type = request.headers.get("content-type", "")
     if "application/json" in content_type:
         payload = await request.json()
@@ -2487,8 +2575,11 @@ async def customer_add_address_json(
 
 
 @router.get("/customers/{customer_id}/services/new", response_class=HTMLResponse)
-def service_form_legacy(customer_id: int):
-    return RedirectResponse(f"/servisler/new?customer_id={customer_id}", status_code=303)
+def service_form_legacy(customer_id: str, request: Request, db: Session = Depends(get_db)):
+    public_ref, _resolved_id, error = _bind_customer_ref(db, request, customer_id)
+    if error:
+        return error
+    return RedirectResponse(f"/servisler/new?customer_id={public_ref}", status_code=303)
 
 @router.get("/archive", response_class=HTMLResponse)
 def archive_page(request: Request, db: Session = Depends(get_db)):
@@ -2709,6 +2800,7 @@ def service_detail(request: Request, service_id: int, db: Session = Depends(get_
             "can_claim": can_claim_service(user, sale),
             "can_assign": can_assign_kurulum(user) and (sale.status or "") == "kurulum",
             "teknik_users": _teknik_users(db),
+            **_status_history_context(db, request, service_id),
             "title": f"Servis Detayı · #{service_id}",
         },
     )
@@ -2805,7 +2897,14 @@ async def service_update(
     from data.models.service_sale import COMMITMENT_OPTIONS, SERVICE_STATUSES
     from system.domain.status_flow import next_forward_status
 
-    from system.auth.rbac import TEKNIK, assert_service_edit, role_of
+    from system.auth.rbac import (
+        TEKNIK,
+        assert_service_edit,
+        can_edit_installation,
+        can_mutate_service,
+        is_teknik,
+        role_of,
+    )
 
     user = _page_user(request)
     svc_sales = ServiceSaleService(db)
@@ -2869,7 +2968,7 @@ async def service_update(
         "handover_kabul_tarihi": handover_kabul_tarihi.strip() or None,
         "faturalama_tarihi": faturalama_tarihi.strip() or None,
     }
-    if role_of(user) == TEKNIK:
+    if is_teknik(user):
         payload = {
             "equipment_ownership": payload["equipment_ownership"],
             "vlan_id": payload["vlan_id"],
@@ -2951,9 +3050,10 @@ async def service_update(
                 "commitments": COMMITMENT_OPTIONS,
                 "saved": False,
                 "error": str(exc),
-                "can_mutate": True,
-                "can_edit": True,
-                "is_teknik": role_of(user) == TEKNIK,
+                "can_mutate": can_mutate_service(user, sale),
+                "can_edit": can_edit_installation(user, sale),
+                "is_teknik": is_teknik(user),
+                **_status_history_context(db, request, service_id),
                 "title": f"Servis Detayı · #{service_id}",
             },
             status_code=400,
@@ -3145,7 +3245,8 @@ def service_radius_save(
             ServiceSaleService(db).update_service(service_id, {"hat_no": hat_no})
         svc.sync_aaa(service_id)
         sale = ServiceSaleService(db).get(service_id)
-        return RedirectResponse(f"/customers/{sale.customer_id}", status_code=303)
+        customer = CustomerService(db).get(sale.customer_id)
+        return RedirectResponse(_customer_page_url(customer) if customer else "/customers", status_code=303)
     except ValueError as exc:
         sale = ServiceSaleService(db).get(service_id)
         return templates.TemplateResponse(
@@ -3172,7 +3273,11 @@ def finance_home(request: Request, db: Session = Depends(get_db)):
 
     try:
         svc = FinanceService(db)
+        ServiceSaleService(db).ensure_billing_invoices()
         balances, invoices, products = svc.balances(), svc.list_invoices()[:50], svc.list_products()
+        public_ids = _customer_public_map(db)
+        for row in balances:
+            row["customer_public_id"] = public_ids.get(row.get("customer_id"))
     except Exception:
         balances, invoices, products = [], [], []
 
@@ -3259,6 +3364,7 @@ def finance_invoices(request: Request, db: Session = Depends(get_db)):
     sales_rows = _enrich_rows(_all_sales(db, _page_user(request)), names, codes)
 
     try:
+        ServiceSaleService(db).ensure_billing_invoices()
         invoices = FinanceService(db).list_invoices()
     except Exception:
         invoices = []
@@ -3318,11 +3424,12 @@ def finance_invoice_create(
     from system.services.finance_service import FinanceService
 
     try:
-        clean_price = (
-            float(unit_price.replace(".", "").replace(",", "."))
-            if isinstance(unit_price, str)
-            else float(unit_price)
-        )
+        raw_price = str(unit_price or "").strip()
+        if "," in raw_price and "." in raw_price:
+            raw_price = raw_price.replace(".", "").replace(",", ".")
+        elif "," in raw_price:
+            raw_price = raw_price.replace(",", ".")
+        clean_price = float(raw_price)
         clean_qty = float(quantity or 1)
 
         FinanceService(db).create_invoice(
@@ -3340,22 +3447,6 @@ def finance_invoice_create(
                     }
                 ],
             }
-        )
-
-        # Create matching ServiceSale so it appears on /contracts
-        ServiceSaleService(db).add_service(
-            customer_id,
-            {
-                "service_type": service_type,
-                "paket_adi": product_name or None,
-                "internet_hiz": product_name or None,
-                "fiyat": clean_price * clean_qty,
-                "para_birimi": "TL",
-                "sozlesme_no": sozlesme_no or None,
-                "sozlesme_suresi": sozlesme_suresi or "1 Yıl",
-                "sozlesme_baslangic_tarihi": issue_date or None,
-                "contract_durum": contract_durum or "onaylandı",
-            },
         )
 
         return RedirectResponse("/finance/invoices", status_code=303)
@@ -3497,54 +3588,138 @@ def btk_page(
     log_type: str | None = None,
     db: Session = Depends(get_db),
 ):
+    from data.models.ip_block import IpBlock
+    from system.services.btk_directory_service import list_abone_rows
     from system.services.btk_log_service import BtkLogService
 
     active = (tab or "abone").strip().lower()
     if active not in {"abone", "oturum", "logs", "ipblok"}:
         active = "abone"
 
+    svc = BtkLogService()
     try:
-        operations = BtkLogService().list_operations(80)
+        operations = svc.list_operations(80)
     except Exception:
         operations = []
     if log_type:
-        operations = [
-            o
-            for o in operations
-            if (o.get("log_type") if isinstance(o, dict) else getattr(o, "log_type", None)) == log_type
-        ]
-    if q:
+        operations = [o for o in operations if (o.get("log_type") or "") == log_type]
+    if q and active == "logs":
         ql = q.casefold()
-        operations = [
-            o
-            for o in operations
-            if ql
-            in (
-                (o.get("file_name") if isinstance(o, dict) else getattr(o, "file_name", None)) or ""
-            ).casefold()
-        ]
+        operations = [o for o in operations if ql in str(o.get("file_name") or "").casefold()]
 
-    abone_rows = []
     try:
-        names = _customer_name_map(db) if '_customer_name_map' in globals() else {}
-        for r in IssRepository(db).list_all(limit=200):
-            abone_rows.append({
-                "id": getattr(r, "id", None),
-                "customer_name": names.get(getattr(r, "customer_id", None), "—"),
-                "status": getattr(r, "status", "Aktif")
-            })
+        abone_rows = list_abone_rows(db, q if active == "abone" else None)
     except Exception:
         abone_rows = []
+
+    range_label = (request.query_params.get("range") or "Son 1 saat").strip()
+    hours_map = {
+        "Son 1 saat": 1,
+        "Son 2 saat": 2,
+        "Son 6 saat": 6,
+        "Son 12 saat": 12,
+        "Son 24 saat": 24,
+    }
+    session_status = request.query_params.get("session_status")
+    session_user = request.query_params.get("user")
+    try:
+        oturum_rows = svc.list_oturum_rows(
+            hours_map.get(range_label, 1),
+            session_status=session_status,
+            user=session_user,
+            q=q if active == "oturum" else None,
+        )
+    except Exception:
+        oturum_rows = []
+
+    ip_blocks = []
+    try:
+        ip_blocks = list(db.scalars(select(IpBlock).order_by(IpBlock.id.desc())).all())
+        if q and active == "ipblok":
+            ql = q.casefold()
+            ip_blocks = [
+                block
+                for block in ip_blocks
+                if ql
+                in " ".join(
+                    str(getattr(block, field) or "")
+                    for field in ("operator", "ip_start", "ip_end", "usage_location")
+                ).casefold()
+            ]
+    except Exception:
+        ip_blocks = []
 
     return templates.TemplateResponse(
         request,
         "btk/index.html",
         {
-            "active_tab": active,
+            "tab": active,
+            "q": q or "",
+            "log_type": log_type or "",
             "operations": operations,
             "abone_rows": abone_rows,
-            "title": "BTK İşlemleri"
-        }
+            "oturum_rows": oturum_rows,
+            "ip_blocks": ip_blocks,
+            "range_label": range_label,
+            "session_status": session_status or "Tümü",
+            "title": "BTK İşlemleri",
+        },
+    )
+
+
+@router.post("/btk/ip-blocks")
+async def btk_ip_block_create(request: Request, db: Session = Depends(get_db)):
+    from datetime import datetime
+
+    from data.models.ip_block import IpBlock
+
+    form = await request.form()
+    start = str(form.get("allocation_start_date") or "").strip()
+    end = str(form.get("allocation_end_date") or "").strip()
+    block = IpBlock(
+        operator=str(form.get("operator") or "").strip() or None,
+        ip_start=str(form.get("ip_start") or "").strip() or None,
+        ip_end=str(form.get("ip_end") or "").strip() or None,
+        service_type=int(form.get("service_type") or 0),
+        nat_application=int(form.get("nat_application") or 0),
+        allocation_start_date=datetime.fromisoformat(start) if start else datetime.now(),
+        allocation_end_date=datetime.fromisoformat(end) if end else None,
+        ip_block_type=str(form.get("ip_block_type") or "S").strip() or "S",
+        usage_location=str(form.get("usage_location") or "").strip() or None,
+    )
+    db.add(block)
+    db.commit()
+    from system.services.master_data_service import MasterDataService
+
+    MasterDataService(db).sync_ip_pool_with_btk_blocks()
+    return RedirectResponse("/btk?tab=ipblok", status_code=303)
+
+
+@router.get("/btk/logs/{operation_id}/download")
+def btk_log_download(operation_id: int, db: Session = Depends(get_db)):
+    from pathlib import Path
+
+    from fastapi.responses import FileResponse
+    from system.services.btk_log_service import BtkLogService
+
+    rows = BtkLogService().list_operations(500)
+    match = next((row for row in rows if int(row.get("id") or 0) == operation_id), None)
+    path = Path(str((match or {}).get("file_path") or ""))
+    if not match or not path.is_file():
+        return HTMLResponse("Log dosyası bulunamadı", status_code=404)
+    return FileResponse(path, filename=path.name)
+
+
+@router.get("/btk/export/ip-block")
+def btk_ip_block_export():
+    from fastapi.responses import Response
+    from system.workers.btk_ipblock import generate_ip_block_log
+
+    generated = generate_ip_block_log()
+    return Response(
+        content=generated["content"],
+        media_type="application/gzip",
+        headers={"Content-Disposition": f"attachment; filename={generated['fileName']}"},
     )
 
 
@@ -3635,8 +3810,10 @@ async def admin_users_save(request: Request, db: Session = Depends(get_db)):
             teknik_service_ids=service_ids if role_code == "teknik_ekip" or role_raw == "4" else None,
         )
     except ValueError as exc:
-        return RedirectResponse(f"/admin/users?error={quote(str(exc))}", status_code=303)
-    return RedirectResponse("/admin/users?saved=1", status_code=303)
+        tab = str(form.get("tab") or "all")
+        return RedirectResponse(f"/admin/users?tab={quote(tab)}&error={quote(str(exc))}", status_code=303)
+    tab = str(form.get("tab") or "all")
+    return RedirectResponse(f"/admin/users?tab={quote(tab)}&saved=1", status_code=303)
 
 
 @router.post("/admin/users/{user_id}/password")
@@ -3669,6 +3846,7 @@ def admin_masters(request: Request, db: Session = Depends(get_db)):
         return _forbidden(str(exc.detail))
     master = MasterDataService(db)
     master.ensure_schema()
+    pool = master.split_ip_pool()
     return templates.TemplateResponse(
         request,
         "admin/masters.html",
@@ -3679,6 +3857,8 @@ def admin_masters(request: Request, db: Session = Depends(get_db)):
             "providers": master.list_providers(),
             "pops": PopRepository(db).list(),
             "ip_pool": master.list_ip_pool(),
+            "ip_pool_open": pool["open"],
+            "ip_pool_closed": pool["closed"],
             "error": request.query_params.get("error"),
         },
     )

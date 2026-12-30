@@ -2,9 +2,12 @@
 
 from __future__ import annotations
 
+import json
 from datetime import date, datetime
 from decimal import Decimal
 from typing import Any
+
+STATUS_LOG_PAGE_SIZE = 5
 
 
 def hotspot_paketleri() -> list[str]:
@@ -153,6 +156,7 @@ def sale_dict(s: Any) -> dict[str, Any]:
     return {
         "id": getattr(s, "id", None),
         "customer_id": getattr(s, "customer_id", None),
+        "customer_public_id": getattr(getattr(s, "customer", None), "public_id", None),
         "location_id": getattr(s, "location_id", None),
         "b_location_id": getattr(s, "b_location_id", None),
         "product_id": getattr(s, "product_id", None),
@@ -221,3 +225,62 @@ def sale_dict(s: Any) -> dict[str, Any]:
         "created_at": getattr(s, "created_at", None),
         "updated_at": getattr(s, "updated_at", None),
     }
+
+
+def _clip_status_text(value: str, limit: int = 80) -> str:
+    text = " ".join((value or "").split())
+    if len(text) <= limit:
+        return text
+    return text[: max(0, limit - 1)].rstrip() + "…"
+
+
+def _snapshot_field(raw: object, key: str) -> str | None:
+    if not raw:
+        return None
+    try:
+        payload = json.loads(str(raw))
+    except (TypeError, ValueError, json.JSONDecodeError):
+        return None
+    if not isinstance(payload, dict):
+        return None
+    value = payload.get(key)
+    if value is None or value == "":
+        return None
+    return str(value)
+
+
+def short_status_note(log: Any) -> str:
+    kind = (getattr(log, "action_kind", None) or "").strip().lower()
+    note = (getattr(log, "note", None) or "").strip()
+    if kind == "upgrade":
+        old_hiz = _snapshot_field(getattr(log, "before_snapshot", None), "internet_hiz")
+        new_hiz = _snapshot_field(getattr(log, "after_snapshot", None), "internet_hiz")
+        if old_hiz and new_hiz and old_hiz != new_hiz:
+            return f"Upgrade · {old_hiz} → {new_hiz}"
+        return "Upgrade"
+    if kind == "downgrade":
+        old_hiz = _snapshot_field(getattr(log, "before_snapshot", None), "internet_hiz")
+        new_hiz = _snapshot_field(getattr(log, "after_snapshot", None), "internet_hiz")
+        if old_hiz and new_hiz and old_hiz != new_hiz:
+            return f"Downgrade · {old_hiz} → {new_hiz}"
+        return "Downgrade"
+    if kind == "iptal":
+        return "İptal"
+    if kind == "commercial_confirm":
+        return "Teknik onay"
+    if kind == "cancel_release":
+        return "IP iade"
+    if kind == "cancel_finalize":
+        return "İptal kesinleşti"
+    if kind in {"claim", "assign", "reassign"}:
+        return "Atama"
+    if kind == "edit":
+        return _clip_status_text(note, 90)
+    text = note
+    for marker in ("Sonraki adım", "Akış teklif", "Önce/sonra", "Satış onayında"):
+        if marker in text:
+            text = text.split(marker, 1)[0]
+    text = text.strip(" .·")
+    if ". " in text:
+        text = text.split(". ", 1)[0]
+    return _clip_status_text(text, 80)

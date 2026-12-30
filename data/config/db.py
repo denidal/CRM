@@ -116,6 +116,8 @@ def _ensure_columns(engine: Engine) -> None:
     if not is_postgres():
         return
 
+    import re
+
     statements = [
         "ALTER TABLE service_sales ADD COLUMN IF NOT EXISTS location_id INTEGER",
         "ALTER TABLE service_sales ADD COLUMN IF NOT EXISTS product_id INTEGER",
@@ -159,9 +161,58 @@ def _ensure_columns(engine: Engine) -> None:
         "ALTER TABLE products ADD COLUMN IF NOT EXISTS requires_b_ucu BOOLEAN NOT NULL DEFAULT FALSE",
         "ALTER TABLE products ADD COLUMN IF NOT EXISTS requires_circuit_type BOOLEAN NOT NULL DEFAULT FALSE",
         "ALTER TABLE products ADD COLUMN IF NOT EXISTS full_form BOOLEAN NOT NULL DEFAULT FALSE",
+        "ALTER TABLE customers ADD COLUMN IF NOT EXISTS public_id VARCHAR(32)",
+        "CREATE UNIQUE INDEX IF NOT EXISTS ix_customers_public_id ON customers (public_id)",
+        "ALTER TABLE btk_log_operations ADD COLUMN IF NOT EXISTS log_type VARCHAR(30)",
+        "ALTER TABLE btk_log_operations ADD COLUMN IF NOT EXISTS file_path VARCHAR(500)",
+        "ALTER TABLE btk_log_operations ADD COLUMN IF NOT EXISTS record_count INTEGER DEFAULT 0",
+        "ALTER TABLE btk_log_operations ADD COLUMN IF NOT EXISTS local_saved INTEGER DEFAULT 0",
+        "ALTER TABLE btk_log_operations ADD COLUMN IF NOT EXISTS ftp_uploaded INTEGER DEFAULT 0",
+        "ALTER TABLE btk_log_operations ADD COLUMN IF NOT EXISTS ftp_error TEXT",
+        "ALTER TABLE btk_log_operations ADD COLUMN IF NOT EXISTS ftp_upload_path VARCHAR(500)",
+        "ALTER TABLE btk_log_operations ADD COLUMN IF NOT EXISTS sftp_uploaded INTEGER DEFAULT 0",
+        "ALTER TABLE btk_log_operations ADD COLUMN IF NOT EXISTS sftp_error TEXT",
+        "ALTER TABLE btk_log_operations ADD COLUMN IF NOT EXISTS sftp_upload_path VARCHAR(500)",
+        "ALTER TABLE btk_log_operations ADD COLUMN IF NOT EXISTS created_by VARCHAR(100)",
     ]
+    alter_re = re.compile(
+        r"ALTER TABLE (\w+) ADD COLUMN IF NOT EXISTS (\w+)",
+        re.IGNORECASE,
+    )
+    index_re = re.compile(
+        r"CREATE UNIQUE INDEX IF NOT EXISTS (\w+)",
+        re.IGNORECASE,
+    )
     with engine.begin() as conn:
+        existing_columns: dict[str, set[str]] = {}
+        existing_indexes = {
+            row[0]
+            for row in conn.execute(text("SELECT indexname FROM pg_indexes WHERE schemaname = 'public'"))
+        }
         for stmt in statements:
+            alter_match = alter_re.match(stmt)
+            if alter_match:
+                table_name, column_name = alter_match.group(1), alter_match.group(2)
+                if table_name not in existing_columns:
+                    existing_columns[table_name] = {
+                        row[0]
+                        for row in conn.execute(
+                            text(
+                                """
+                                SELECT column_name
+                                FROM information_schema.columns
+                                WHERE table_schema = 'public' AND table_name = :table_name
+                                """
+                            ),
+                            {"table_name": table_name},
+                        )
+                    }
+                known = existing_columns[table_name]
+                if column_name in known or column_name.lower() in {item.lower() for item in known}:
+                    continue
+            index_match = index_re.match(stmt)
+            if index_match and index_match.group(1) in existing_indexes:
+                continue
             conn.execute(text(stmt))
     from data.migrations.customer_card_upgrade import upgrade_customer_card
     from data.migrations.service_identity_upgrade import upgrade_service_identity

@@ -9,7 +9,7 @@ from typing import Any, Literal
 
 from sqlalchemy import text
 
-from data.config.db import get_app_engine, get_radius_engine, radius_enabled
+from data.config.db import get_app_engine, get_radius_engine, is_postgres, radius_enabled
 from system.services.btk_format import (
     HAREKET_ACIKLAMALARI_BTK,
     clean_btk_value,
@@ -50,7 +50,6 @@ def _ensure_ops_table(conn) -> None:
     from data.config.db import init_schema, is_postgres
 
     if is_postgres():
-        init_schema()
         return
     conn.execute(
         text(
@@ -79,24 +78,55 @@ def _ensure_ops_table(conn) -> None:
 
 
 class BtkLogService:
-    def generate_oturum(self, hours: int = 1) -> dict[str, Any]:
+    def list_oturum_rows(
+        self,
+        hours: int = 1,
+        *,
+        session_status: str | None = None,
+        user: str | None = None,
+        q: str | None = None,
+    ) -> list[dict[str, Any]]:
         if not radius_enabled():
-            return {"success": True, "content": "", "fileName": "", "recordCount": 0}
-        q = text(
-            """
+            return []
+        since = "NOW() - (:h * INTERVAL '1 hour')" if is_postgres() else "DATE_SUB(NOW(), INTERVAL :h HOUR)"
+        sql = f"""
             SELECT id, acctuniqueid, kullaniciAdi, ipAdres, oturumBaslamaTarihi,
                    oturumLogTarihi, uploadByte, downloadByte, baglantiKesimMesaj,
                    oturumDurum, baglantiPVC
             FROM oturum_log
             WHERE (
-              (oturumBaslamaTarihi >= DATE_SUB(NOW(), INTERVAL :h HOUR) AND oturumBaslamaTarihi < NOW())
-              OR (oturumLogTarihi >= DATE_SUB(NOW(), INTERVAL :h HOUR) AND oturumLogTarihi < NOW())
+              (oturumBaslamaTarihi >= {since} AND oturumBaslamaTarihi < NOW())
+              OR (oturumLogTarihi >= {since} AND oturumLogTarihi < NOW())
             )
-            ORDER BY oturumBaslamaTarihi ASC, oturumLogTarihi ASC
-            """
-        )
-        with get_radius_engine().connect() as conn:
-            rows = conn.execute(q, {"h": hours}).mappings().all()
+            ORDER BY oturumBaslamaTarihi DESC, oturumLogTarihi DESC
+        """
+        try:
+            with get_radius_engine().connect() as conn:
+                rows = [dict(r) for r in conn.execute(text(sql), {"h": hours}).mappings().all()]
+        except Exception:
+            return []
+        status_map = {"start": "session_start", "end": "session_stop", "update": "session_update"}
+        wanted = status_map.get((session_status or "").strip().casefold())
+        needle = (q or "").strip().casefold()
+        user_filter = (user or "").strip()
+        filtered = []
+        for row in rows:
+            if wanted and str(row.get("oturumDurum") or "") != wanted:
+                continue
+            if user_filter and user_filter not in {"Tüm kullanıcılar", "Tum kullanicilar"}:
+                if str(row.get("kullaniciAdi") or "") != user_filter:
+                    continue
+            blob = " ".join(str(row.get(key) or "") for key in row).casefold()
+            if needle and needle not in blob:
+                continue
+            filtered.append(row)
+        return filtered
+
+    def generate_oturum(self, hours: int = 1) -> dict[str, Any]:
+        if not radius_enabled():
+            file_name = f"{OPERATOR}_METRO_OTURUM_{now_stamp()}_01.log"
+            return {"success": True, "content": "", "fileName": file_name, "recordCount": 0}
+        rows = self.list_oturum_rows(hours)
         lines: list[str] = []
         for r in rows:
             stop_msg = (
@@ -142,11 +172,13 @@ class BtkLogService:
         return "|".join(vals)
 
     def generate_abone_hareket(self, days: int = 1) -> dict[str, Any]:
+        since = "NOW() - (:d * INTERVAL '1 day')" if is_postgres() else "DATE_SUB(NOW(), INTERVAL :d DAY)"
+        hareket_col = '"MUSTERI_HAREKET_ZAMANI"' if is_postgres() else "MUSTERI_HAREKET_ZAMANI"
         q = text(
-            """
+            f"""
             SELECT * FROM btk_abone_hareket
-            WHERE MUSTERI_HAREKET_ZAMANI >= DATE_SUB(NOW(), INTERVAL :d DAY)
-            ORDER BY MUSTERI_HAREKET_ZAMANI ASC
+            WHERE {hareket_col} >= {since}
+            ORDER BY {hareket_col} ASC
             """
         )
         with get_app_engine().connect() as conn:
@@ -157,6 +189,14 @@ class BtkLogService:
         return {"success": True, "content": content, "fileName": file_name, "recordCount": len(lines)}
 
     def generate_abone_rehber(self) -> dict[str, Any]:
+        try:
+            from data.config.db import SessionLocal
+            from system.services.btk_directory_service import sync_abone_directory
+
+            with SessionLocal() as session:
+                sync_abone_directory(session)
+        except Exception:
+            pass
         q = text("SELECT * FROM btk_abone_rehber ORDER BY id ASC")
         with get_app_engine().connect() as conn:
             rows = [dict(r) for r in conn.execute(q).mappings().all()]
@@ -204,11 +244,11 @@ class BtkLogService:
                 text(
                     """
                     INSERT INTO btk_log_operations
-                    (log_type, file_name, file_path, record_count, local_saved,
+                    (log_type, operation_type, status, file_name, file_path, record_count, local_saved,
                      ftp_uploaded, ftp_error, ftp_upload_path,
                      sftp_uploaded, sftp_error, sftp_upload_path, created_by)
                     VALUES
-                    (:t, :fn, :fp, :rc, 1, :fu, :fe, :fup, :su, :se, :sup, 'system')
+                    (:t, :t, 'saved', :fn, :fp, :rc, 1, :fu, :fe, :fup, :su, :se, :sup, 'system')
                     """
                 ),
                 {
@@ -224,7 +264,9 @@ class BtkLogService:
                     "sup": sftp.upload_path,
                 },
             )
-            op_id = res.lastrowid
+            op_id = getattr(res, "lastrowid", None)
+            if op_id is None:
+                op_id = conn.execute(text("SELECT MAX(id) FROM btk_log_operations")).scalar()
 
         return {
             "success": True,
@@ -282,4 +324,9 @@ class BtkLogService:
                 ).mappings().all()
             except Exception:
                 return []
-            return [dict(r) for r in rows]
+            result = []
+            for row in rows:
+                item = dict(row)
+                item["log_type"] = item.get("log_type") or item.get("operation_type")
+                result.append(item)
+            return result

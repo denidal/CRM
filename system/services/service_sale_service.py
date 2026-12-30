@@ -478,6 +478,21 @@ class ServiceSaleService:
     def _order_form_no(self, sale: ServiceSale) -> str:
         return f"{self._customer_code_for_sale(sale)}-SF{int(sale.id):04d}"
 
+    def _ensure_circuit_number(self, incoming: object) -> str:
+        from system.domain.circuit_number import assert_circuit_number, next_circuit_number
+
+        raw = str(incoming or "").strip()
+        if raw:
+            return assert_circuit_number(raw)
+        existing = self.repo.existing_hat_nos()
+        try:
+            from data.repositories.iss_repo import IssRepository
+
+            existing |= IssRepository(self.db).existing_hat_nos()
+        except Exception:
+            pass
+        return next_circuit_number(existing)
+
     def _ensure_service_numbers(
         self,
         sale: ServiceSale,
@@ -548,7 +563,7 @@ class ServiceSaleService:
 
         rule = get_l1_rule(l1_name) or L1_CATALOG_RULES.get(l1_name, {})
         default_billing = rule.get("billing") or ("Tek Seferlik" if service_type in {"one_time"} else "Aylık")
-        billing_frequency = (payload.get("billing_frequency") or default_billing).strip()
+        billing_frequency = default_billing if rule else (payload.get("billing_frequency") or default_billing).strip()
 
         raw_selection = (payload.get("internet_hiz") or payload.get("paket_adi") or "").strip()
         display_name = (
@@ -612,7 +627,7 @@ class ServiceSaleService:
             "p2p_circuit_type": self._normalize_p2p_circuit(l1_name, payload.get("p2p_circuit_type")),
             "pop_id": payload.get("pop_id"),
             "radius_username": payload.get("radius_username"),
-            "hat_no": None,
+            "hat_no": self._ensure_circuit_number(payload.get("hat_no")),
             "hizmet_tipi": payload.get("hizmet_tipi"),
             "abone_baslangic": _to_date(payload.get("abone_baslangic")),
             "abone_bitis": _to_date(payload.get("abone_bitis")),
@@ -621,6 +636,8 @@ class ServiceSaleService:
 
         sale = self.repo.create(data)
         self._stamp_status_date(sale)
+        if not (sale.hat_no or "").strip():
+            sale.hat_no = self._ensure_circuit_number(None)
         self._ensure_service_numbers(
             sale,
             incoming_sozlesme=payload.get("sozlesme_no") or payload.get("sozlesme_numarasi"),
@@ -670,6 +687,11 @@ class ServiceSaleService:
             raise ValueError("Hizmet bulunamadı")
 
         old_status = existing.status
+        actor_role = str(payload.get("actor_role") or payload.get("changed_by") or "").strip().lower()
+        if actor_role in {"teknik_ekip", "teknik", "tech"}:
+            status_key = (old_status or "").strip()
+            if status_key not in {"kurulum", "kurulumda", "installation"}:
+                raise ValueError("Kurulum bilgileri yalnızca kurulum aşamasında düzenlenebilir.")
         before_fields = self._installation_field_values(existing)
 
         allowed = {
@@ -722,6 +744,8 @@ class ServiceSaleService:
         l1_rule = get_l1_rule(l1_for_type)
         if l1_rule:
             data["service_type"] = l1_rule["service_type"]
+            if l1_rule.get("billing"):
+                data["billing_frequency"] = l1_rule["billing"]
             incoming_pop = data.get("pop_id", existing.pop_id)
             actor_role = str(payload.get("changed_by") or payload.get("actor_role") or "").strip()
             if (
@@ -734,6 +758,8 @@ class ServiceSaleService:
         elif "service_type" in data and data["service_type"]:
             raw_type = data["service_type"].strip().lower()
             data["service_type"] = "p2p" if raw_type == "p2p" else normalize_service_type(raw_type)
+        if "hat_no" in data:
+            data["hat_no"] = self._ensure_circuit_number(data.get("hat_no"))
         if "fiyat" in data:
             data["fiyat"] = _to_decimal(data["fiyat"])
         if "sozlesme_baslangic_tarihi" in data:
@@ -826,6 +852,9 @@ class ServiceSaleService:
                     sale.faturalama_tarihi = date.today()
                 sale.commercial_stage = None
                 self._finalize_pending_proration(sale)
+                if not sale.commercial_change_type:
+                    self._invoice_service_billing(sale)
+                self.ensure_billing_invoices()
                 if not sale.billing_proration_note and not sale.commercial_change_type:
                     sale.billing_proration_note = "Faturalama kaydı oluşturuldu. Bekleyen kıst yok."
                 self.db.commit()
@@ -984,11 +1013,123 @@ class ServiceSaleService:
         extra = (str(note).strip() if note else "")
         if not meta:
             return extra
-        field, label, hint = meta
+        field, label, _hint = meta
         stamped = getattr(sale, field, None)
         when = stamped.isoformat() if hasattr(stamped, "isoformat") else date.today().isoformat()
-        base = f"{label}: {when}. {hint}".strip()
+        base = f"{label}: {when}"
         return f"{base} · {extra}" if extra else base
+
+    def _invoice_exists(self, customer_id: int, marker: str) -> bool:
+        existing = self.db.execute(
+            text(
+                "SELECT id FROM financial_invoices "
+                "WHERE customer_id = :cid AND description LIKE :marker LIMIT 1"
+            ),
+            {"cid": customer_id, "marker": f"%{marker}%"},
+        ).first()
+        return existing is not None
+
+    def _create_sale_invoice(self, sale: ServiceSale, *, note: str, amount: Decimal, product_name: str) -> None:
+        from datetime import timedelta
+
+        from system.services.finance_service import FinanceService
+
+        FinanceService(self.db).create_invoice(
+            {
+                "customer_id": sale.customer_id,
+                "issue_date": date.today(),
+                "due_date": date.today() + timedelta(days=15),
+                "currency": "TRY" if (sale.para_birimi or "TL") in {"TL", "TRY", "₺"} else sale.para_birimi,
+                "description": note,
+                "items": [
+                    {
+                        "product_name": product_name,
+                        "quantity": 1,
+                        "unit_price": amount,
+                        "vat_rate": 20,
+                    }
+                ],
+            }
+        )
+
+    def _month_has_proration(self, sale: ServiceSale, today: date) -> bool:
+        if sale.prorated_amount is None:
+            return False
+        stamp = sale.faturalama_tarihi or sale.commercial_change_date
+        if stamp is None:
+            return True
+        return stamp.year == today.year and stamp.month == today.month
+
+    def _invoice_month(self, sale: ServiceSale, today: date | None = None) -> bool:
+        today = today or date.today()
+        amount = Decimal(str(sale.fiyat or 0))
+        if amount <= 0:
+            return False
+        if self._month_has_proration(sale, today):
+            return False
+        marker = f"Servis #{sale.id} {today:%Y-%m}"
+        if self._invoice_exists(sale.customer_id, marker):
+            return False
+        kind = "Aylık"
+        note = f"{marker}: {kind} {amount} {sale.para_birimi or 'TL'}."
+        sale.billing_proration_note = note
+        try:
+            self._create_sale_invoice(
+                sale,
+                note=note,
+                amount=amount,
+                product_name=sale.servis_gosterim_adi or sale.paket_adi or marker,
+            )
+            return True
+        except Exception as exc:
+            logger.warning("Aylık fatura yazılamadı service_id=%s: %s", sale.id, exc)
+            return False
+
+    def ensure_billing_invoices(self) -> int:
+        created = 0
+        today = date.today()
+        sales = list(self.db.scalars(select(ServiceSale)).all())
+        for sale in sales:
+            from system.domain.status_flow import canonical_status
+
+            if canonical_status(sale.status) != "faturalama":
+                continue
+            freq = (sale.billing_frequency or "").strip().casefold()
+            if "tek" in freq:
+                before = self._invoice_exists(sale.customer_id, f"Servis #{sale.id} faturalama")
+                self._invoice_service_billing(sale)
+                if not before and self._invoice_exists(sale.customer_id, f"Servis #{sale.id} faturalama"):
+                    created += 1
+                continue
+            if self._invoice_month(sale, today):
+                created += 1
+        if created:
+            self.db.commit()
+        return created
+
+    def _invoice_service_billing(self, sale: ServiceSale) -> None:
+        amount = Decimal(str(sale.fiyat or 0))
+        if amount <= 0:
+            return
+        freq = (sale.billing_frequency or "").strip().casefold()
+        if "tek" not in freq:
+            self._invoice_month(sale)
+            return
+        marker = f"Servis #{sale.id} faturalama"
+        if self._invoice_exists(sale.customer_id, marker):
+            return
+        kind = "Tek seferlik"
+        note = f"{marker}: {kind} {amount} {sale.para_birimi or 'TL'}."
+        sale.billing_proration_note = note
+        try:
+            self._create_sale_invoice(
+                sale,
+                note=note,
+                amount=amount,
+                product_name=sale.servis_gosterim_adi or sale.paket_adi or marker,
+            )
+        except Exception as exc:
+            logger.warning("Faturalama faturası yazılamadı service_id=%s: %s", sale.id, exc)
 
     def _finalize_pending_proration(self, sale: ServiceSale) -> None:
         if sale.prorated_amount is not None:
@@ -999,7 +1140,7 @@ class ServiceSaleService:
             return
         from system.domain.billing_proration import split_month_amount
 
-        split_on = sale.faturalama_tarihi or sale.commercial_change_date
+        split_on = sale.commercial_change_date or sale.faturalama_tarihi
         result = split_month_amount(
             float(sale.previous_fiyat),
             float(sale.fiyat or 0),
@@ -1011,12 +1152,12 @@ class ServiceSaleService:
         total = Decimal(str(result["total"]))
         if kind == "iptal":
             note = (
-                f"İptal kıst {result['used_days']}/{result['days_in_month']} gün = {total} "
+                f"Servis #{sale.id} iptal kıst {result['used_days']}/{result['days_in_month']} gün = {total} "
                 f"{sale.para_birimi or 'TL'}. Ceza ve donanım ayrı servis/ürün olarak kalır."
             )
         else:
             note = (
-                f"{kind} kıst: eski {result['old_days']} gün {result['old_amount']} + "
+                f"Servis #{sale.id} {kind} kıst: eski {result['old_days']} gün {result['old_amount']} + "
                 f"yeni {result['new_days']} gün {result['new_amount']} = {total} "
                 f"{sale.para_birimi or 'TL'} ({result['days_in_month']} gün)."
             )
@@ -1040,7 +1181,7 @@ class ServiceSaleService:
                             "product_name": note[:240],
                             "quantity": 1,
                             "unit_price": total,
-                            "vat_rate": 0,
+                            "vat_rate": 20,
                         }
                     ],
                 }
@@ -1109,10 +1250,7 @@ class ServiceSaleService:
             old_status=old_status,
             new_status="teklif",
             changed_by=actor_fields.get("changed_by") or "acc_mnger",
-            note=(
-                f"{kind} kaydedildi. Ürün: {display}. Hız: {speed}. "
-                "Akış teklif adımına döndü. Önce/sonra özeti Statü Geçmişi kaydındadır."
-            ),
+            note="Upgrade" if kind == "upgrade" else "Downgrade",
             actor_user_id=actor_fields.get("actor_user_id"),
             actor_name=actor_fields.get("actor_name"),
             actor_role=actor_fields.get("actor_role") or "acc_mnger",
@@ -1158,7 +1296,7 @@ class ServiceSaleService:
             old_status=sale.status,
             new_status=sale.status,
             changed_by=changed_by or actor_fields.get("changed_by") or "teknik_ekip",
-            note="Teknik alanlar onaylandı. Sonraki adım: faturalama.",
+            note="Teknik onay",
             actor_user_id=actor_fields.get("actor_user_id"),
             actor_name=actor_fields.get("actor_name"),
             actor_role=actor_fields.get("actor_role") or changed_by or "teknik_ekip",
@@ -1202,7 +1340,7 @@ class ServiceSaleService:
             old_status=old_status,
             new_status="teklif",
             changed_by=actor_fields.get("changed_by") or "acc_mnger",
-            note=f"İptal talebi: {clean_reason}. Akış teklif adımına döndü. Satış onayında IP havuza döner.",
+            note="İptal",
             actor_user_id=actor_fields.get("actor_user_id"),
             actor_name=actor_fields.get("actor_name"),
             actor_role=actor_fields.get("actor_role") or "acc_mnger",
@@ -1232,7 +1370,7 @@ class ServiceSaleService:
             old_status=sale.status,
             new_status=sale.status,
             changed_by=changed_by or actor_fields.get("changed_by") or "teknik_ekip",
-            note="Atanmış IP IP Havuzu'nda available durumuna alındı.",
+            note="IP iade",
             actor_user_id=actor_fields.get("actor_user_id"),
             actor_name=actor_fields.get("actor_name"),
             actor_role=actor_fields.get("actor_role") or changed_by or "teknik_ekip",
@@ -1262,7 +1400,7 @@ class ServiceSaleService:
             old_status=old_status,
             new_status="iptal",
             changed_by=changed_by or actor_fields.get("changed_by") or "acc_mnger",
-            note=f"İptal kesinleşti. {sale.billing_proration_note or ''}",
+            note="İptal kesinleşti",
             actor_user_id=actor_fields.get("actor_user_id"),
             actor_name=actor_fields.get("actor_name"),
             actor_role=actor_fields.get("actor_role") or changed_by or "acc_mnger",

@@ -113,22 +113,49 @@
 
 <section class="panel admin-panel active" data-panel="ip" id="ip-pool">
   <h2>IP Havuzu</h2>
-  <div class="ip-list">
-    {% for row in ip_pool or [] %}
-    {% set used = row.status in ['assigned', 'reserved'] %}
-    <div class="ip-row">
-      <button
-        type="button"
-        class="ip-toggle {% if used %}is-used{% else %}is-free{% endif %}"
-        data-id="{{ row.id }}"
-        data-status="{% if used %}assigned{% else %}available{% endif %}"
-        aria-label="{{ row.address }} durumu"></button>
-      <span class="ip-addr">{{ row.address }}</span>
-      <span class="ip-msg muted"></span>
+  <p class="muted">BTK IP bloğundaki operatör, başlangıç/bitiş IP ve tahsis tarihleri bu listedeki adresleri yönetir. Tarih penceresi kapanınca adres otomatik Kapalı kalır.</p>
+  <div class="ip-split">
+    <div>
+      <h3>Açık <span class="muted">({{ (ip_pool_open or [])|length }})</span></h3>
+      <div class="ip-list">
+        {% for row in ip_pool_open or [] %}
+        <div class="ip-row">
+          <button
+            type="button"
+            class="ip-toggle is-free"
+            data-id="{{ row.id }}"
+            data-status="available"
+            aria-label="{{ row.address }} Açık"></button>
+          <span class="ip-addr">{{ row.address }}</span>
+          <span class="badge ok">Açık</span>
+          <span class="ip-msg muted"></span>
+        </div>
+        {% else %}
+        <p class="muted">Açık IP yok.</p>
+        {% endfor %}
+      </div>
     </div>
-    {% else %}
-    <p class="muted">Havuz boş.</p>
-    {% endfor %}
+    <div>
+      <h3>Kapalı <span class="muted">({{ (ip_pool_closed or [])|length }})</span></h3>
+      <div class="ip-list">
+        {% for row in ip_pool_closed or [] %}
+        <div class="ip-row">
+          <button
+            type="button"
+            class="ip-toggle is-used"
+            data-id="{{ row.id }}"
+            data-status="assigned"
+            aria-label="{{ row.address }} Kapalı"></button>
+          <span class="ip-addr">{{ row.address }}</span>
+          <span class="badge warn">{{ row.label or 'Kapalı' }}</span>
+          {% if row.service_sale_id is not none %}<a class="muted" href="/services/{{ row.service_sale_id }}">Servis #{{ row.service_sale_id }}</a>{% endif %}
+          <span class="ip-msg muted"></span>
+        </div>
+        {% else %}
+        <p class="muted">Kapalı IP yok.</p>
+        {% endfor %}
+      </div>
+    </div>
   </div>
   <form method="post" action="/admin/masters" class="ip-add">
     <input type="hidden" name="kind" value="ip_pool" />
@@ -160,6 +187,8 @@
   .ip-msg { font-size: .8rem; }
   .ip-add { display: flex; gap: 8px; flex-wrap: wrap; align-items: center; }
   .ip-add input { min-width: 220px; }
+  .ip-split { display: grid; grid-template-columns: repeat(auto-fit, minmax(280px, 1fr)); gap: 18px; margin-bottom: 12px; }
+  .ip-split h3 { margin: 0 0 8px; font-size: 1rem; }
 </style>
 <script>
   (function () {
@@ -193,10 +222,7 @@
           });
           const data = await res.json();
           if (!res.ok || !data.ok) throw new Error(data.error || "kayıt olmadı");
-          if (msg) {
-            msg.textContent = "kaydedildi";
-            setTimeout(() => { if (msg.textContent === "kaydedildi") msg.textContent = ""; }, 1200);
-          }
+          location.reload();
         } catch (err) {
           btn.dataset.status = previous;
           btn.classList.toggle("is-used", previous === "assigned");

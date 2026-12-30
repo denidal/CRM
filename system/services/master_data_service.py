@@ -152,11 +152,90 @@ class MasterDataService:
         self.db.refresh(row)
         return row
 
+    def _btk_blocks(self):
+        from data.models.ip_block import IpBlock
+
+        return list(self.db.scalars(select(IpBlock).order_by(IpBlock.id.asc())).all())
+
+    def sync_ip_pool_with_btk_blocks(self) -> int:
+        from system.domain.ip_block_window import address_window_open
+
+        blocks = self._btk_blocks()
+        changed = 0
+        for row in self.db.scalars(select(IpPool)).all():
+            window = address_window_open(row.address, blocks)
+            status = (row.status or "").strip().lower()
+            auto_closed = status == "reserved" and (row.notes or "") == "btk-window"
+            if window is None:
+                if auto_closed:
+                    row.status = "available"
+                    row.notes = None
+                    self.db.add(row)
+                    changed += 1
+                continue
+            if not window and status == "available":
+                row.status = "reserved"
+                row.notes = "btk-window"
+                self.db.add(row)
+                changed += 1
+            elif window and auto_closed:
+                row.status = "available"
+                row.notes = None
+                self.db.add(row)
+                changed += 1
+        if changed:
+            self.db.commit()
+        return changed
+
+    def ip_window_open(self, address: str | None) -> bool:
+        from system.domain.ip_block_window import address_window_open
+
+        window = address_window_open(address, self._btk_blocks())
+        return True if window is None else bool(window)
+
     def list_ip_pool(self, *, status: str | None = None) -> list[IpPool]:
+        self.sync_ip_pool_with_btk_blocks()
         stmt = select(IpPool).order_by(IpPool.address.asc())
         if status:
             stmt = stmt.where(IpPool.status == status)
-        return list(self.db.scalars(stmt).all())
+        rows = list(self.db.scalars(stmt).all())
+        if status == "available":
+            rows = [row for row in rows if self.ip_window_open(row.address)]
+        return rows
+
+    def split_ip_pool(self) -> dict[str, list[dict]]:
+        from system.domain.ip_block_window import address_window_open, covering_blocks
+
+        self.sync_ip_pool_with_btk_blocks()
+        blocks = self._btk_blocks()
+        opened: list[dict] = []
+        closed: list[dict] = []
+        for row in self.db.scalars(select(IpPool).order_by(IpPool.address.asc())).all():
+            status = (row.status or "").strip().lower()
+            window = address_window_open(row.address, blocks)
+            matched = covering_blocks(row.address, blocks)
+            item = {
+                "id": row.id,
+                "address": row.address,
+                "status": status,
+                "service_sale_id": row.service_sale_id,
+                "notes": row.notes,
+                "block_operator": getattr(matched[0], "operator", None) if matched else None,
+            }
+            if status == "available" and window is not False:
+                item["label"] = "Açık"
+                opened.append(item)
+                continue
+            if row.service_sale_id:
+                item["label"] = "Kapalı · kullanımda"
+            elif window is False:
+                item["label"] = "Kapalı · BTK tarih penceresi dışında"
+            elif status == "released":
+                item["label"] = "Kapalı · bırakıldı"
+            else:
+                item["label"] = "Kapalı"
+            closed.append(item)
+        return {"open": opened, "closed": closed}
 
     def save_ip_pool(
         self,
@@ -193,19 +272,24 @@ class MasterDataService:
         clean = (status or "").strip().lower()
         if clean not in {"available", "assigned"}:
             raise ValueError("Durum available veya assigned olmalıdır.")
+        if clean == "available" and not self.ip_window_open(row.address):
+            raise ValueError("BTK IP blok tarihi dışında bu adres açılamaz.")
         row.status = clean
         if clean == "available":
             row.service_sale_id = None
+            if (row.notes or "") == "btk-window":
+                row.notes = None
         self.db.commit()
         self.db.refresh(row)
         return row
 
     def allocate(self, service_sale_id: int, pool_id: int | None = None) -> IpPool:
+        self.sync_ip_pool_with_btk_blocks()
         stmt = select(IpPool).where(IpPool.status == "available").order_by(IpPool.id.asc())
         if pool_id:
             stmt = stmt.where(IpPool.id == int(pool_id))
         row = self.db.scalars(stmt.limit(1)).first()
-        if row is None:
+        if row is None or not self.ip_window_open(row.address):
             raise ValueError("IF IP havuzunda müsait adres yok.")
         row.status = "assigned"
         row.service_sale_id = service_sale_id
@@ -224,7 +308,13 @@ class MasterDataService:
             ).all()
         )
         for row in rows:
-            row.status = "available"
+            if self.ip_window_open(row.address):
+                row.status = "available"
+                if (row.notes or "") == "btk-window":
+                    row.notes = None
+            else:
+                row.status = "reserved"
+                row.notes = "btk-window"
             row.service_sale_id = None
         if rows:
             self.db.commit()

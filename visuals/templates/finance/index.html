@@ -15,7 +15,7 @@
     <tbody>
       {% for b in balances %}
       <tr>
-        <td><a href="/customers/{{ b.customer_id }}">{{ b.customer_name }}</a></td>
+        <td><a href="/customers/{{ b.customer_public_id }}">{{ b.customer_name }}</a></td>
         <td>{{ b.total_invoiced }}</td>
         <td>{{ b.total_collected }}</td>
         <td><strong>{{ b.current_balance }}</strong></td>

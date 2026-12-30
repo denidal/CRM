@@ -1,6 +1,6 @@
 """SQLAlchemy ORM models. Hierarchy: Customer → N ServiceSale, Customer → N Address."""
 
-from data.models.btk import BtkAboneRehber, BtkLogOperation
+from data.models.btk import BtkAboneHareket, BtkAboneRehber, BtkLogOperation
 from data.models.contract import HotspotContract, InterfiberContract, InternetContract
 from data.models.customer import Customer
 from data.models.customer_address import CustomerAddress
@@ -32,6 +32,7 @@ __all__ = [
     "Provider",
     "IpPool",
     "BtkAboneRehber",
+    "BtkAboneHareket",
     "BtkLogOperation",
     "FinancialInvoice",
     "FinancialInvoiceItem",
